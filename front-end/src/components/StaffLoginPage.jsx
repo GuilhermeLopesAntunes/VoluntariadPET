@@ -1,0 +1,441 @@
+import { useState } from 'react'
+import { Dialog } from 'radix-ui'
+import {
+  ArrowLeft,
+  KeyRound,
+  MessageCircle,
+  PawPrint,
+  UserPlus,
+  X,
+} from 'lucide-react'
+import { DEFAULT_DDI, ONG_NAME } from '../data/staffLoginData'
+import { HelpActionItem } from './HelpActionItem'
+import { PinInput } from './PinInput'
+import { WhatsAppInput } from './WhatsAppInput'
+
+const EMPTY_PIN = ['', '', '', '']
+
+export function StaffLoginPage({ onBack, onLoginSuccess }) {
+  const [ddi, setDdi] = useState(DEFAULT_DDI)
+  const [phone, setPhone] = useState('')
+  const [pin, setPin] = useState(EMPTY_PIN)
+  const [errorMessage, setErrorMessage] = useState('')
+  const [submitted, setSubmitted] = useState(false)
+
+  const [activeDialog, setActiveDialog] = useState(null)
+  const [dialogDdi, setDialogDdi] = useState(DEFAULT_DDI)
+  const [dialogPhone, setDialogPhone] = useState('')
+  const [newPin, setNewPin] = useState(EMPTY_PIN)
+  const [confirmPin, setConfirmPin] = useState(EMPTY_PIN)
+  const [dialogError, setDialogError] = useState('')
+  const [dialogSuccess, setDialogSuccess] = useState(false)
+
+  function isValidPhone(formattedPhone, selectedDdi) {
+    const digits = formattedPhone.replace(/\D/g, '')
+    return selectedDdi === '+55' ? digits.length >= 10 : digits.length >= 8
+  }
+
+  function handleLoginSubmit(event) {
+    event.preventDefault()
+    const pinCode = pin.join('')
+
+    if (!isValidPhone(phone, ddi)) {
+      setSubmitted(false)
+      setErrorMessage('Informe um número de WhatsApp válido com DDD.')
+      return
+    }
+
+    if (pinCode.length < 4) {
+      setSubmitted(false)
+      setErrorMessage('Preencha os 4 números do seu PIN.')
+      return
+    }
+
+    setErrorMessage('')
+    setSubmitted(true)
+    onLoginSuccess?.({ whatsapp: `${ddi} ${phone}` })
+  }
+
+  function openAuxiliaryDialog(type) {
+    setDialogDdi(ddi)
+    setDialogPhone(phone)
+    setNewPin(EMPTY_PIN)
+    setConfirmPin(EMPTY_PIN)
+    setDialogError('')
+    setDialogSuccess(false)
+    setActiveDialog(type)
+  }
+
+  function closeAuxiliaryDialog() {
+    setActiveDialog(null)
+    setDialogError('')
+    setDialogSuccess(false)
+  }
+
+  function handleForgotSubmit(event) {
+    event.preventDefault()
+    if (!isValidPhone(dialogPhone, dialogDdi)) {
+      setDialogError('Informe um número de WhatsApp válido para receber o PIN.')
+      return
+    }
+
+    setDialogError('')
+    setDialogSuccess(true)
+  }
+
+  function handleFirstAccessSubmit(event) {
+    event.preventDefault()
+    if (!isValidPhone(dialogPhone, dialogDdi)) {
+      setDialogError('Informe o WhatsApp cadastrado pela coordenação da ONG.')
+      return
+    }
+
+    const pinCode = newPin.join('')
+    const confirmCode = confirmPin.join('')
+
+    if (pinCode.length < 4 || confirmCode.length < 4) {
+      setDialogError('Preencha os 4 números do PIN e a confirmação.')
+      return
+    }
+
+    if (pinCode !== confirmCode) {
+      setDialogError('Os PINs digitados não coincidem. Confira e tente novamente.')
+      return
+    }
+
+    setDialogError('')
+    setDialogSuccess(true)
+  }
+
+  return (
+    <div className="mx-auto flow-root min-h-dvh max-w-md">
+      <div className="mx-[16px] my-[24px] pb-8 space-y-7">
+        <header className="flex h-10 items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-2xs transition-colors hover:bg-stone-100 active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            <ArrowLeft className="h-4 w-4 text-brand" aria-hidden="true" />
+            <span>Voltar</span>
+          </button>
+        </header>
+
+        <main className="space-y-6">
+          <section
+            aria-labelledby="staff-login-title"
+            className="flex flex-col items-center text-center"
+          >
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white shadow-sm">
+              <PawPrint className="h-7 w-7" aria-hidden="true" />
+            </span>
+
+            <h1
+              id="staff-login-title"
+              className="mt-4 text-[1.75rem] leading-[1.15] font-extrabold tracking-tight text-stone-900"
+            >
+              Área da equipe
+            </h1>
+
+            <p className="mt-2 max-w-xs text-[0.95rem] leading-relaxed text-stone-600">
+              <span className="font-semibold text-stone-800">{ONG_NAME}</span>
+              {' · '}Entre com seu WhatsApp e um PIN de 4 números
+            </p>
+          </section>
+
+          <section
+            aria-label="Formulário de login da equipe"
+            className="rounded-2xl border border-stone-200/90 bg-white p-5 shadow-2xs"
+          >
+            <form onSubmit={handleLoginSubmit} className="space-y-4" noValidate>
+              <WhatsAppInput
+                id="staff-whatsapp"
+                ddi={ddi}
+                onDdiChange={(nextDdi) => {
+                  setDdi(nextDdi)
+                  setSubmitted(false)
+                }}
+                phone={phone}
+                onPhoneChange={(nextPhone) => {
+                  setPhone(nextPhone)
+                  setErrorMessage('')
+                  setSubmitted(false)
+                }}
+              />
+
+              <PinInput
+                idPrefix="staff-pin"
+                label="PIN de 4 números"
+                value={pin}
+                onChange={(nextPin) => {
+                  setPin(nextPin)
+                  setErrorMessage('')
+                  setSubmitted(false)
+                }}
+              />
+
+              {errorMessage && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {errorMessage}
+                </div>
+              )}
+
+              {submitted && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-brand-border bg-brand-soft p-3.5 text-sm text-brand"
+                >
+                  Dados validados para{' '}
+                  <span className="font-semibold tabular-nums">
+                    {ddi} {phone}
+                  </span>
+                  . O acesso da equipe será conectado ao back-end em breve.
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="flex w-full items-center justify-center rounded-2xl bg-brand px-4 py-3.5 text-[0.95rem] font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              >
+                Entrar
+              </button>
+            </form>
+          </section>
+
+          <section aria-label="Opções de acesso" className="space-y-2.5">
+            <HelpActionItem
+              icon={MessageCircle}
+              title="Esqueci meu PIN"
+              description="Receba um PIN pelo WhatsApp"
+              onClick={() => openAuxiliaryDialog('forgot')}
+            />
+
+            <HelpActionItem
+              icon={UserPlus}
+              title="Primeiro acesso"
+              description="Crie seu PIN de 4 números"
+              onClick={() => openAuxiliaryDialog('first-access')}
+            />
+          </section>
+        </main>
+      </div>
+
+      <Dialog.Root
+        open={Boolean(activeDialog)}
+        onOpenChange={(open) => {
+          if (!open) closeAuxiliaryDialog()
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+            {activeDialog === 'forgot' && (
+              <>
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                      <KeyRound className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <Dialog.Title className="text-base font-bold text-stone-900">
+                        Esqueci meu PIN
+                      </Dialog.Title>
+                      <p className="text-xs text-stone-500">
+                        Receba um PIN pelo WhatsApp
+                      </p>
+                    </div>
+                  </div>
+
+                  <Dialog.Close asChild>
+                    <button
+                      type="button"
+                      aria-label="Fechar"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </Dialog.Close>
+                </div>
+
+                <Dialog.Description className="mt-4 text-sm leading-relaxed text-stone-600">
+                  Informe o número de WhatsApp cadastrado na equipe para enviarmos um
+                  novo PIN temporário.
+                </Dialog.Description>
+
+                {dialogSuccess ? (
+                  <div className="mt-4 space-y-4">
+                    <div
+                      role="status"
+                      className="rounded-xl border border-brand-border bg-brand-soft p-4 text-sm text-brand"
+                    >
+                      Solicitação registrada para{' '}
+                      <span className="font-semibold tabular-nums">
+                        {dialogDdi} {dialogPhone}
+                      </span>
+                      . O envio automático via WhatsApp será conectado ao back-end em breve.
+                    </div>
+                    <div className="flex justify-end">
+                      <Dialog.Close asChild>
+                        <button
+                          type="button"
+                          className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                        >
+                          Fechar
+                        </button>
+                      </Dialog.Close>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleForgotSubmit} className="mt-4 space-y-3.5" noValidate>
+                    <WhatsAppInput
+                      id="forgot-whatsapp"
+                      ddi={dialogDdi}
+                      onDdiChange={setDialogDdi}
+                      phone={dialogPhone}
+                      onPhoneChange={(nextPhone) => {
+                        setDialogPhone(nextPhone)
+                        setDialogError('')
+                      }}
+                    />
+
+                    {dialogError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                      >
+                        {dialogError}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                    >
+                      Enviar PIN pelo WhatsApp
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+
+            {activeDialog === 'first-access' && (
+              <>
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                      <UserPlus className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <Dialog.Title className="text-base font-bold text-stone-900">
+                        Primeiro acesso
+                      </Dialog.Title>
+                      <p className="text-xs text-stone-500">
+                        Crie seu PIN de 4 números
+                      </p>
+                    </div>
+                  </div>
+
+                  <Dialog.Close asChild>
+                    <button
+                      type="button"
+                      aria-label="Fechar"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </Dialog.Close>
+                </div>
+
+                <Dialog.Description className="mt-4 text-sm leading-relaxed text-stone-600">
+                  Informe seu WhatsApp autorizado pela ONG e defina um PIN pessoal de
+                  4 números para entrar na área da equipe.
+                </Dialog.Description>
+
+                {dialogSuccess ? (
+                  <div className="mt-4 space-y-4">
+                    <div
+                      role="status"
+                      className="rounded-xl border border-brand-border bg-brand-soft p-4 text-sm text-brand"
+                    >
+                      PIN criado para{' '}
+                      <span className="font-semibold tabular-nums">
+                        {dialogDdi} {dialogPhone}
+                      </span>
+                      . A ativação do primeiro acesso será conectada ao back-end em breve.
+                    </div>
+                    <div className="flex justify-end">
+                      <Dialog.Close asChild>
+                        <button
+                          type="button"
+                          className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                        >
+                          Fechar
+                        </button>
+                      </Dialog.Close>
+                    </div>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleFirstAccessSubmit}
+                    className="mt-4 space-y-3.5"
+                    noValidate
+                  >
+                    <WhatsAppInput
+                      id="first-access-whatsapp"
+                      ddi={dialogDdi}
+                      onDdiChange={setDialogDdi}
+                      phone={dialogPhone}
+                      onPhoneChange={(nextPhone) => {
+                        setDialogPhone(nextPhone)
+                        setDialogError('')
+                      }}
+                    />
+
+                    <PinInput
+                      idPrefix="new-pin"
+                      label="Crie seu PIN de 4 números"
+                      value={newPin}
+                      onChange={(next) => {
+                        setNewPin(next)
+                        setDialogError('')
+                      }}
+                    />
+
+                    <PinInput
+                      idPrefix="confirm-pin"
+                      label="Confirme seu PIN"
+                      value={confirmPin}
+                      onChange={(next) => {
+                        setConfirmPin(next)
+                        setDialogError('')
+                      }}
+                    />
+
+                    {dialogError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                      >
+                        {dialogError}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                    >
+                      Criar meu PIN
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </div>
+  )
+}
