@@ -1,0 +1,506 @@
+import { useState } from 'react'
+import { Dialog } from 'radix-ui'
+import {
+  Camera,
+  ChevronRight,
+  Eye,
+  Gift,
+  Home,
+  LogOut,
+  PawPrint,
+  QrCode,
+  Receipt,
+  Send,
+  TriangleAlert,
+  User,
+  X,
+} from 'lucide-react'
+import {
+  FINANCIAL_ITEMS,
+  OPERATIONS_ITEMS,
+  PUBLIC_ITEMS,
+} from '../data/staffMenuData'
+import { HelpActionItem } from './HelpActionItem'
+
+const ICON_MAP = {
+  home: Home,
+  paw: PawPrint,
+  qrcode: QrCode,
+  alert: TriangleAlert,
+  receipt: Receipt,
+  gift: Gift,
+  send: Send,
+  eye: Eye,
+}
+
+function getInitials(name) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('')
+}
+
+export function StaffMenuPage({
+  profile,
+  onUpdateProfile,
+  onOpenFosterHomes,
+  onOpenFairQr,
+  onBackHome,
+  onLogout,
+}) {
+  const [selectedItem, setSelectedItem] = useState(null)
+  const [editOpen, setEditOpen] = useState(false)
+  const [draftName, setDraftName] = useState(profile.name)
+  const [draftRoles, setDraftRoles] = useState(profile.roles)
+  const [draftPhoto, setDraftPhoto] = useState(profile.photo)
+
+  function handleOpenEdit() {
+    setDraftName(profile.name)
+    setDraftRoles(profile.roles)
+    setDraftPhoto(profile.photo)
+    setEditOpen(true)
+  }
+
+  function handlePhotoChange(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setDraftPhoto(reader.result)
+      }
+    }
+    reader.readAsDataURL(file)
+  }
+
+  function handleSaveProfile(event) {
+    event.preventDefault()
+    const cleanName = draftName.trim() || profile.name
+    const cleanRoles = draftRoles.trim() || profile.roles
+
+    onUpdateProfile({
+      ...profile,
+      name: cleanName,
+      roles: cleanRoles,
+      photo: draftPhoto,
+    })
+    setEditOpen(false)
+  }
+
+  const SelectedIcon = selectedItem ? ICON_MAP[selectedItem.iconName] : null
+
+  return (
+    <div className="mx-auto flow-root min-h-dvh max-w-md">
+      <div className="mx-[16px] my-[24px] pb-8 space-y-7">
+        <header className="flex h-10 items-center justify-between gap-3">
+          <h1 className="text-[1.75rem] leading-[1.15] font-extrabold tracking-tight text-stone-900">
+            Equipe
+          </h1>
+
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-2xs transition-colors hover:bg-stone-100 active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            <Home className="h-4 w-4 text-brand" aria-hidden="true" />
+            <span>Início</span>
+          </button>
+        </header>
+
+        <main className="space-y-8">
+          <section aria-label="Perfil do voluntário">
+            <button
+              type="button"
+              onClick={handleOpenEdit}
+              className="group flex w-full items-center gap-3.5 rounded-2xl border border-stone-200/90 bg-white p-4 text-left shadow-2xs transition-all hover:border-stone-300 hover:bg-stone-50/70 active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft text-base font-bold text-brand ring-2 ring-brand-border">
+                {profile.photo ? (
+                  <img
+                    src={profile.photo}
+                    alt={`Foto de ${profile.name}`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span aria-hidden="true">
+                    {getInitials(profile.name) || (
+                      <User className="h-6 w-6" aria-hidden="true" />
+                    )}
+                  </span>
+                )}
+              </span>
+
+              <span className="min-w-0 flex-1 space-y-1">
+                <span className="block truncate text-base font-bold leading-snug text-stone-900">
+                  {profile.name}
+                </span>
+                <span className="block truncate text-xs font-medium text-stone-500">
+                  {profile.roles}
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-border bg-brand-soft px-2.5 py-0.5 text-[11px] font-semibold text-brand">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-brand"
+                    aria-hidden="true"
+                  />
+                  Sessão ativa
+                </span>
+              </span>
+
+              <ChevronRight
+                className="h-5 w-5 shrink-0 text-stone-400 transition-transform group-hover:translate-x-0.5 group-hover:text-stone-600"
+                aria-hidden="true"
+              />
+            </button>
+          </section>
+
+          <section
+            aria-labelledby="operations-section-title"
+            className="space-y-3"
+          >
+            <h2
+              id="operations-section-title"
+              className="text-base font-bold tracking-tight text-stone-900"
+            >
+              Operações
+            </h2>
+
+            <div className="space-y-2.5">
+              {OPERATIONS_ITEMS.map((item) => {
+                const Icon = ICON_MAP[item.iconName]
+                return (
+                  <HelpActionItem
+                    key={item.id}
+                    icon={Icon}
+                    title={item.title}
+                    description={item.description}
+                    iconContainerClass={
+                      item.isAlert
+                        ? 'bg-red-50 text-red-600'
+                        : 'bg-brand-soft text-brand'
+                    }
+                    cardClassName={
+                      item.isAlert
+                        ? 'border-red-200 hover:border-red-300 hover:bg-red-50/40'
+                        : 'border-stone-200/90 hover:border-stone-300 hover:bg-stone-50/70'
+                    }
+                    titleClassName={
+                      item.isAlert ? 'text-red-700' : 'text-stone-900'
+                    }
+                    badge={
+                      item.isAlert && typeof item.alertCount === 'number' ? (
+                        <span
+                          aria-label={`${item.alertCount} casos`}
+                          className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white tabular-nums"
+                        >
+                          {item.alertCount}
+                        </span>
+                      ) : null
+                    }
+                    onClick={() => {
+                      if (item.id === 'lares-temporarios') {
+                        onOpenFosterHomes?.()
+                        return
+                      }
+                      if (item.id === 'feiras-qrcode') {
+                        onOpenFairQr?.()
+                        return
+                      }
+                      setSelectedItem(item)
+                    }}
+                  />
+                )
+              })}
+            </div>
+          </section>
+
+          <section
+            aria-labelledby="financial-section-title"
+            className="space-y-3"
+          >
+            <h2
+              id="financial-section-title"
+              className="text-base font-bold tracking-tight text-stone-900"
+            >
+              Financeiro
+            </h2>
+
+            <div className="space-y-2.5">
+              {FINANCIAL_ITEMS.map((item) => {
+                const Icon = ICON_MAP[item.iconName]
+                return (
+                  <HelpActionItem
+                    key={item.id}
+                    icon={Icon}
+                    title={item.title}
+                    description={item.description}
+                    onClick={() => {
+                      if (item.id === 'lares-temporarios') {
+                        onOpenFosterHomes?.()
+                        return
+                      }
+                      if (item.id === 'feiras-qrcode') {
+                        onOpenFairQr?.()
+                        return
+                      }
+                      setSelectedItem(item)
+                    }}
+                  />
+                )
+              })}
+            </div>
+          </section>
+
+          <section aria-labelledby="public-section-title" className="space-y-3">
+            <h2
+              id="public-section-title"
+              className="text-base font-bold tracking-tight text-stone-900"
+            >
+              Público
+            </h2>
+
+            <div className="space-y-2.5">
+              {PUBLIC_ITEMS.map((item) => {
+                const Icon = ICON_MAP[item.iconName]
+                return (
+                  <HelpActionItem
+                    key={item.id}
+                    icon={Icon}
+                    title={item.title}
+                    description={item.description}
+                    onClick={() => {
+                      if (item.id === 'lares-temporarios') {
+                        onOpenFosterHomes?.()
+                        return
+                      }
+                      if (item.id === 'feiras-qrcode') {
+                        onOpenFairQr?.()
+                        return
+                      }
+                      setSelectedItem(item)
+                    }}
+                  />
+                )
+              })}
+            </div>
+          </section>
+
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={onLogout}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-white px-4 py-3.5 text-[0.95rem] font-semibold text-red-700 shadow-2xs transition-all hover:border-red-300 hover:bg-red-50 active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>Sair</span>
+            </button>
+          </div>
+        </main>
+      </div>
+
+      <Dialog.Root open={editOpen} onOpenChange={setEditOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <Dialog.Title className="text-lg font-bold text-stone-900">
+                  Editar perfil
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-sm text-stone-600">
+                  Atualize sua foto, nome e atribuições na equipe.
+                </Dialog.Description>
+              </div>
+
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+
+            <form onSubmit={handleSaveProfile} className="mt-5 space-y-4">
+              <div className="flex items-center gap-4">
+                <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft text-lg font-bold text-brand ring-2 ring-brand-border">
+                  {draftPhoto ? (
+                    <img
+                      src={draftPhoto}
+                      alt={`Prévia da foto de ${draftName}`}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span aria-hidden="true">
+                      {getInitials(draftName) || (
+                        <User className="h-6 w-6" aria-hidden="true" />
+                      )}
+                    </span>
+                  )}
+                </span>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="staff-profile-photo"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700 shadow-2xs transition-colors hover:bg-stone-100 cursor-pointer"
+                  >
+                    <Camera className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+                    <span>Alterar foto</span>
+                  </label>
+                  <input
+                    id="staff-profile-photo"
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoChange}
+                    className="sr-only"
+                  />
+                  {draftPhoto && (
+                    <button
+                      type="button"
+                      onClick={() => setDraftPhoto(null)}
+                      className="block text-xs font-medium text-stone-500 hover:text-red-700 cursor-pointer"
+                    >
+                      Remover foto
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="staff-profile-name"
+                  className="block text-xs font-semibold text-stone-700"
+                >
+                  Nome
+                </label>
+                <input
+                  id="staff-profile-name"
+                  type="text"
+                  required
+                  value={draftName}
+                  onChange={(event) => setDraftName(event.target.value)}
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="staff-profile-roles"
+                  className="block text-xs font-semibold text-stone-700"
+                >
+                  Atribuições
+                </label>
+                <input
+                  id="staff-profile-roles"
+                  type="text"
+                  required
+                  value={draftRoles}
+                  onChange={(event) => setDraftRoles(event.target.value)}
+                  placeholder="Ex: Voluntária · Lar temporário"
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root
+        open={Boolean(selectedItem)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedItem(null)
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+            {selectedItem && SelectedIcon && (
+              <>
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                        selectedItem.isAlert
+                          ? 'bg-red-50 text-red-600'
+                          : 'bg-brand-soft text-brand'
+                      }`}
+                    >
+                      <SelectedIcon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <Dialog.Title
+                        className={`text-base font-bold ${
+                          selectedItem.isAlert
+                            ? 'text-red-700'
+                            : 'text-stone-900'
+                        }`}
+                      >
+                        {selectedItem.title}
+                      </Dialog.Title>
+                      <p className="text-xs text-stone-500">
+                        {selectedItem.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <Dialog.Close asChild>
+                    <button
+                      type="button"
+                      aria-label="Fechar"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </Dialog.Close>
+                </div>
+
+                {selectedItem.isAlert &&
+                  typeof selectedItem.alertCount === 'number' && (
+                    <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 tabular-nums">
+                      <span>{selectedItem.alertCount} casos aguardando ação</span>
+                    </div>
+                  )}
+
+                <Dialog.Description className="mt-4 text-sm leading-relaxed text-stone-600">
+                  {selectedItem.modalDetails}
+                </Dialog.Description>
+
+                <div className="mt-5 flex justify-end">
+                  <Dialog.Close asChild>
+                    <button
+                      type="button"
+                      className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                  </Dialog.Close>
+                </div>
+              </>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </div>
+  )
+}
