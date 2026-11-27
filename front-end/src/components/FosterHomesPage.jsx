@@ -26,9 +26,21 @@ import { CreateAnimalForm } from './CreateAnimalForm'
 import { FosterHomeCard } from './FosterHomeCard'
 import { WhatsAppInput } from './WhatsAppInput'
 
-export function FosterHomesPage({ onBack }) {
-  const [homes, setHomes] = useState(FOSTER_HOMES)
-  const [animals, setAnimals] = useState(INITIAL_RESCUED_ANIMALS)
+export function FosterHomesPage({
+  onBack,
+  homes: externalHomes,
+  onHomesChange,
+  animals: externalAnimals,
+  onAnimalsChange,
+}) {
+  const [internalHomes, setInternalHomes] = useState(FOSTER_HOMES)
+  const [internalAnimals, setInternalAnimals] = useState(
+    INITIAL_RESCUED_ANIMALS,
+  )
+  const homes = externalHomes ?? internalHomes
+  const setHomes = onHomesChange ?? setInternalHomes
+  const animals = externalAnimals ?? internalAnimals
+  const setAnimals = onAnimalsChange ?? setInternalAnimals
   const [searchQuery, setSearchQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState('todos')
 
