@@ -1,0 +1,10 @@
+target/
+.mvn/
+.git/
+.gitignore
+.env
+agents/
+*.md
+*.iml
+.idea/
+.vscode/
