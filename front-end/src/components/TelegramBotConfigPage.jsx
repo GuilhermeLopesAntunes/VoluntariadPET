@@ -1,0 +1,616 @@
+import { useState } from 'react'
+import {
+  ArrowLeft,
+  Bot,
+  Check,
+  CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
+  Plus,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+} from 'lucide-react'
+import { formatBrlCurrency } from '../data/transparencyData'
+
+const INITIAL_AUTHORIZED_SENDERS = [
+  {
+    id: 'tg-user-1',
+    name: 'Marina Costa (Coordenação Financeira)',
+    telegramUser: '@marinacosta_pet',
+    chatId: '549182301',
+    role: 'Aprovadora e lançadora',
+  },
+  {
+    id: 'tg-user-2',
+    name: 'Dr. Rafael Mendes (Veterinário)',
+    telegramUser: '@dr_rafaelvet',
+    chatId: '618294012',
+    role: 'Envio de notas clínicas',
+  },
+]
+
+export function TelegramBotConfigPage({
+  onBack,
+  onSimulateBotExpense,
+  onOpenAccountability,
+}) {
+  const [botUsername, setBotUsername] = useState('@VoluntariadPET_ContasBot')
+  const [botToken, setBotToken] = useState(
+    '7491028412:AAH9kP3mVx8Lq2wZr7Tn5B1cXy9Qp4LmN0K',
+  )
+  const [showToken, setShowToken] = useState(false)
+  const [groupChatId, setGroupChatId] = useState('-1002194857102')
+  const [webhookUrl, setWebhookUrl] = useState(
+    'https://api.voluntariadpet.org.br/webhooks/telegram-nfce',
+  )
+  const [autoOcrEnabled, setAutoOcrEnabled] = useState(true)
+  const [autoPublishTransparency, setAutoPublishTransparency] = useState(true)
+  const [requireCnpjMatch, setRequireCnpjMatch] = useState(true)
+  const [defaultCategoryKey, setDefaultCategoryKey] = useState('racao')
+
+  const [authorizedUsers, setAuthorizedUsers] = useState(
+    INITIAL_AUTHORIZED_SENDERS,
+  )
+  const [newUserName, setNewUserName] = useState('')
+  const [newTelegramHandle, setNewTelegramHandle] = useState('')
+
+  const [copiedCommand, setCopiedCommand] = useState(false)
+  const [savedBanner, setSavedBanner] = useState(false)
+  const [webhookStatus, setWebhookStatus] = useState(
+    'Webhook ativo · Último ping há 2 min (HTTP 200 OK)',
+  )
+  const [simulatedReceiptSent, setSimulatedReceiptSent] = useState(false)
+
+  const pairingCommand = `/vincular VOLUNTARIAD-2026-FIN`
+
+  async function handleCopyCommand() {
+    try {
+      await navigator.clipboard.writeText(pairingCommand)
+      setCopiedCommand(true)
+      setTimeout(() => setCopiedCommand(false), 2000)
+    } catch {
+      setCopiedCommand(false)
+    }
+  }
+
+  function handleSaveConfig(event) {
+    event.preventDefault()
+    setSavedBanner(true)
+    setTimeout(() => setSavedBanner(false), 3500)
+  }
+
+  function handleTestWebhook() {
+    setWebhookStatus(
+      'Conexão verificada agora mesmo com api.telegram.org · Webhook 100% operacional!',
+    )
+  }
+
+  function handleAddAuthorizedUser(event) {
+    event.preventDefault()
+    const cleanName = newUserName.trim()
+    const cleanHandle = newTelegramHandle.trim()
+    if (!cleanName || !cleanHandle) return
+
+    const formattedHandle = cleanHandle.startsWith('@')
+      ? cleanHandle
+      : `@${cleanHandle}`
+
+    setAuthorizedUsers((prev) => [
+      ...prev,
+      {
+        id: `tg-user-${Date.now()}`,
+        name: cleanName,
+        telegramUser: formattedHandle,
+        chatId: String(Math.floor(400000000 + Math.random() * 500000000)),
+        role: 'Envio de cupons via bot',
+      },
+    ])
+    setNewUserName('')
+    setNewTelegramHandle('')
+  }
+
+  function handleRemoveAuthorizedUser(id) {
+    setAuthorizedUsers((prev) => prev.filter((item) => item.id !== id))
+  }
+
+  function handleSimulateTelegramReceipt() {
+    const simulatedExpense = {
+      id: `exp-tg-${Date.now()}`,
+      date: '25/11/2026',
+      category:
+        defaultCategoryKey === 'medicamentos'
+          ? 'Medicamentos e Vacinas'
+          : defaultCategoryKey === 'veterinario'
+            ? 'Clínica e Castração'
+            : 'Ração e Nutrição',
+      categoryKey: defaultCategoryKey,
+      title:
+        'Cupom Fiscal via Telegram Bot · 6 sacos Ração 15kg + Sachês Resgate',
+      supplier: 'AgroPet Norte Distribuidora LTDA',
+      supplierCnpj: '24.819.302/0001-44',
+      invoiceCode: `NFC-e #TG-${Math.floor(10000 + Math.random() * 89999)}`,
+      destination:
+        'Extraído automaticamente via OCR do Bot do Telegram (@marinacosta_pet)',
+      amount: 840.0,
+      verifiedBy: `${botUsername} · OCR Automático`,
+      receiptItems: [
+        '6x Ração Super Premium 15kg — R$ 750,00',
+        '30x Sachês úmidos recuperação — R$ 90,00',
+      ],
+    }
+
+    onSimulateBotExpense?.('2026-11', simulatedExpense)
+    setSimulatedReceiptSent(true)
+  }
+
+  return (
+    <div className="mx-auto flow-root min-h-dvh max-w-md">
+      <div className="mx-[16px] my-[24px] pb-10 space-y-6">
+        {/* Header */}
+        <header className="flex h-10 items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-2xs transition-colors hover:bg-stone-100 active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            <ArrowLeft className="h-4 w-4 text-brand" aria-hidden="true" />
+            <span>Voltar</span>
+          </button>
+
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-border bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand">
+            <span
+              className="h-1.5 w-1.5 rounded-full bg-brand"
+              aria-hidden="true"
+            />
+            <span>Bot conectado</span>
+          </span>
+        </header>
+
+        <main className="space-y-6">
+          <section
+            aria-labelledby="telegram-bot-config-title"
+            className="space-y-1.5"
+          >
+            <h1
+              id="telegram-bot-config-title"
+              className="text-[1.75rem] leading-[1.15] font-extrabold tracking-tight text-stone-900"
+            >
+              Despesas pelo Telegram
+            </h1>
+            <p className="text-sm text-stone-600">
+              Configure o bot oficial da ONG para leitura automática de cupons
+              fiscais (QR Code NFC-e / OCR) enviados pelo celular.
+            </p>
+          </section>
+
+          {/* Configuração de Credenciais e Webhook do Bot */}
+          <section
+            aria-labelledby="bot-credentials-heading"
+            className="space-y-4 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-2xs"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                <Bot className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h2
+                  id="bot-credentials-heading"
+                  className="text-base font-bold text-stone-900"
+                >
+                  Configuração do Bot (BotFather)
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Credenciais de integração e leitura de notas fiscais
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveConfig} className="space-y-3.5" noValidate>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tg-bot-username"
+                    className="block text-xs font-semibold text-stone-700"
+                  >
+                    Usuário do Bot
+                  </label>
+                  <input
+                    id="tg-bot-username"
+                    type="text"
+                    value={botUsername}
+                    onChange={(e) => setBotUsername(e.target.value)}
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-stone-900 focus:border-brand focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tg-group-chat-id"
+                    className="block text-xs font-semibold text-stone-700"
+                  >
+                    Chat ID do Grupo Financeiro
+                  </label>
+                  <input
+                    id="tg-group-chat-id"
+                    type="text"
+                    value={groupChatId}
+                    onChange={(e) => setGroupChatId(e.target.value)}
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-stone-900 tabular-nums focus:border-brand focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Token HTTP API do BotFather */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="tg-bot-token"
+                  className="block text-xs font-semibold text-stone-700"
+                >
+                  Token HTTP API (Telegram BotFather)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <input
+                      id="tg-bot-token"
+                      type={showToken ? 'text' : 'password'}
+                      value={botToken}
+                      onChange={(e) => setBotToken(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white py-2 pr-9 pl-3 font-mono text-xs text-stone-900 focus:border-brand focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowToken((prev) => !prev)}
+                      aria-label={
+                        showToken ? 'Ocultar token do bot' : 'Mostrar token do bot'
+                      }
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 text-stone-500 hover:text-stone-800 cursor-pointer"
+                    >
+                      {showToken ? (
+                        <EyeOff className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* URL do Webhook */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="tg-webhook-url"
+                  className="block text-xs font-semibold text-stone-700"
+                >
+                  Endpoint do Webhook de Recebimento
+                </label>
+                <input
+                  id="tg-webhook-url"
+                  type="url"
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-stone-900 focus:border-brand focus:outline-none"
+                />
+                <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                  <span className="font-medium text-brand">
+                    {webhookStatus}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleTestWebhook}
+                    className="inline-flex shrink-0 items-center gap-1 font-bold text-stone-700 hover:text-brand cursor-pointer"
+                  >
+                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    <span>Testar conexão</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Regras de automação e OCR */}
+              <div className="space-y-2 border-t border-stone-200/80 pt-3">
+                <span className="block text-xs font-bold text-stone-800">
+                  Regras de processamento automático:
+                </span>
+
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={autoOcrEnabled}
+                  onClick={() => setAutoOcrEnabled((p) => !p)}
+                  className="flex w-full items-start gap-2.5 rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 text-left text-xs cursor-pointer"
+                >
+                  <span
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-md border ${
+                      autoOcrEnabled
+                        ? 'border-brand bg-brand text-white'
+                        : 'border-stone-300 bg-white'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {autoOcrEnabled && <Check className="h-3 w-3" />}
+                  </span>
+                  <span>
+                    <strong className="font-semibold text-stone-900">
+                      Extração automática via OCR e QR Code NFC-e:
+                    </strong>{' '}
+                    <span className="text-stone-600">
+                      Ler CNPJ, data, itens e valor total diretamente da foto do
+                      cupom enviada no chat.
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={autoPublishTransparency}
+                  onClick={() => setAutoPublishTransparency((p) => !p)}
+                  className="flex w-full items-start gap-2.5 rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 text-left text-xs cursor-pointer"
+                >
+                  <span
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-md border ${
+                      autoPublishTransparency
+                        ? 'border-brand bg-brand text-white'
+                        : 'border-stone-300 bg-white'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {autoPublishTransparency && <Check className="h-3 w-3" />}
+                  </span>
+                  <span>
+                    <strong className="font-semibold text-stone-900">
+                      Publicar direto no Painel da Transparência:
+                    </strong>{' '}
+                    <span className="text-stone-600">
+                      Lançar automaticamente no mês atual quando enviado por
+                      voluntário autorizado.
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={requireCnpjMatch}
+                  onClick={() => setRequireCnpjMatch((p) => !p)}
+                  className="flex w-full items-start gap-2.5 rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 text-left text-xs cursor-pointer"
+                >
+                  <span
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-md border ${
+                      requireCnpjMatch
+                        ? 'border-brand bg-brand text-white'
+                        : 'border-stone-300 bg-white'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {requireCnpjMatch && <Check className="h-3 w-3" />}
+                  </span>
+                  <span>
+                    <strong className="font-semibold text-stone-900">
+                      Validar chave de acesso SEFAZ (44 dígitos):
+                    </strong>{' '}
+                    <span className="text-stone-600">
+                      Impedir cupons duplicados na prestação de contas.
+                    </span>
+                  </span>
+                </button>
+              </div>
+
+              {/* Categoria padrão caso o bot não identifique pela legenda */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-stone-700">
+                  Categoria padrão para cupons sem hashtag (#racao, #vet)
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'racao', label: 'Ração e nutrição' },
+                    { id: 'medicamentos', label: 'Remédios e vacinas' },
+                    { id: 'veterinario', label: 'Clínica e castração' },
+                  ].map((cat) => {
+                    const active = defaultCategoryKey === cat.id
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setDefaultCategoryKey(cat.id)}
+                        className={`rounded-xl border px-2 py-2 text-center text-[11px] font-semibold cursor-pointer ${
+                          active
+                            ? 'border-brand bg-brand text-white'
+                            : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {savedBanner && (
+                <div className="flex items-center gap-2 rounded-xl border border-brand-border bg-brand-soft px-3.5 py-2.5 text-xs font-semibold text-brand">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Configurações do Bot do Telegram salvas com sucesso!</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Salvar configuração do Bot</span>
+              </button>
+            </form>
+          </section>
+
+          {/* Comando de vinculação rápida e voluntários autorizados */}
+          <section
+            aria-labelledby="telegram-authorized-users-title"
+            className="space-y-3.5 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-2xs"
+          >
+            <div className="space-y-1">
+              <h2
+                id="telegram-authorized-users-title"
+                className="text-base font-bold tracking-tight text-stone-900"
+              >
+                Voluntários autorizados a enviar cupons
+              </h2>
+              <p className="text-xs text-stone-500">
+                Envie o comando abaixo para o bot{' '}
+                <span className="font-mono font-semibold text-stone-700">
+                  {botUsername}
+                </span>{' '}
+                ou adicione o `@usuario` da equipe.
+              </p>
+            </div>
+
+            {/* Caixa copiável do comando de vínculo */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5">
+              <div>
+                <span className="block text-[11px] font-medium text-stone-500">
+                  Comando de vínculo no Telegram
+                </span>
+                <span className="font-mono text-xs font-bold text-stone-900">
+                  {pairingCommand}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyCommand}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-hover cursor-pointer"
+              >
+                {copiedCommand ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Copiado</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Copiar</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Lista de remetentes autorizados */}
+            <div className="space-y-2">
+              {authorizedUsers.map((user) => (
+                <div
+                  key={user.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-stone-200/90 bg-stone-50/70 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold text-stone-900">
+                      {user.name}
+                    </p>
+                    <p className="font-mono text-[11px] text-brand">
+                      {user.telegramUser} · Chat ID {user.chatId}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAuthorizedUser(user.id)}
+                    aria-label={`Remover ${user.name}`}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Adicionar novo @usuario autorizado */}
+            <form
+              onSubmit={handleAddAuthorizedUser}
+              className="grid grid-cols-5 gap-2 pt-1"
+            >
+              <input
+                type="text"
+                value={newUserName}
+                onChange={(e) => setNewUserName(e.target.value)}
+                placeholder="Nome do voluntário"
+                aria-label="Nome do voluntário"
+                className="col-span-2 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 placeholder:text-stone-400 focus:border-brand focus:outline-none"
+              />
+              <input
+                type="text"
+                value={newTelegramHandle}
+                onChange={(e) => setNewTelegramHandle(e.target.value)}
+                placeholder="@usuario_tg"
+                aria-label="Usuário do Telegram"
+                className="col-span-2 rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-stone-900 placeholder:text-stone-400 focus:border-brand focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center rounded-xl bg-stone-100 px-2.5 py-2 text-xs font-bold text-stone-800 hover:bg-stone-200 cursor-pointer"
+              >
+                <Plus className="h-4 w-4 text-brand" aria-hidden="true" />
+              </button>
+            </form>
+          </section>
+
+          {/* Simulador de envio de cupom pelo Bot do Telegram */}
+          <section
+            aria-labelledby="simulate-bot-receipt-title"
+            className="space-y-3 rounded-2xl border border-brand-border bg-brand-soft/60 p-4 shadow-2xs"
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white">
+                <Send className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2
+                  id="simulate-bot-receipt-title"
+                  className="text-sm font-bold text-stone-900"
+                >
+                  Testar recebimento de cupom pelo Bot
+                </h2>
+                <p className="text-xs leading-relaxed text-stone-600">
+                  Simule agora o envio de uma foto de nota fiscal ({formatBrlCurrency(840)})
+                  no chat do Telegram para ver o lançamento entrar
+                  automaticamente na Transparência.
+                </p>
+              </div>
+            </div>
+
+            {simulatedReceiptSent && (
+              <div className="space-y-2 rounded-xl border border-brand-border bg-white p-3 text-xs text-stone-800">
+                <p className="font-bold text-brand">
+                  Cupom recebido via {botUsername} e lançado em Nov/2026!
+                </p>
+                <p className="text-stone-600">
+                  R$ 840,00 (6x Ração 15kg + 30x Sachês) adicionado ao Painel da
+                  Transparência.
+                </p>
+                {onOpenAccountability && (
+                  <button
+                    type="button"
+                    onClick={onOpenAccountability}
+                    className="inline-flex items-center gap-1.5 font-bold text-brand hover:underline cursor-pointer"
+                  >
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Conferir agora no Painel da Transparência</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSimulateTelegramReceipt}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Simular envio de cupom fiscal pelo Bot</span>
+            </button>
+          </section>
+        </main>
+      </div>
+    </div>
+  )
+}

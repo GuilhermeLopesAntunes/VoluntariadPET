@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Dialog } from 'radix-ui'
 import {
   Camera,
+  CheckCircle2,
   ChevronRight,
   Eye,
   Gift,
@@ -10,6 +11,7 @@ import {
   PawPrint,
   QrCode,
   Receipt,
+  RotateCcw,
   Send,
   TriangleAlert,
   User,
@@ -46,12 +48,21 @@ export function StaffMenuPage({
   profile,
   onUpdateProfile,
   onOpenFosterHomes,
+  onOpenRegisterAnimal,
   onOpenFairQr,
+  onOpenPostAdoptionAlerts,
+  onOpenLaunchExpense,
+  onOpenTelegramBotConfig,
+  onOpenAccountability,
+  onOpenSponsorshipQuotas,
   onBackHome,
   onLogout,
+  sosAlertsCount,
+  onResetDemoData,
 }) {
   const [selectedItem, setSelectedItem] = useState(null)
   const [editOpen, setEditOpen] = useState(false)
+  const [resetDone, setResetDone] = useState(false)
   const [draftName, setDraftName] = useState(profile.name)
   const [draftRoles, setDraftRoles] = useState(profile.roles)
   const [draftPhoto, setDraftPhoto] = useState(profile.photo)
@@ -170,6 +181,17 @@ export function StaffMenuPage({
             <div className="space-y-2.5">
               {OPERATIONS_ITEMS.map((item) => {
                 const Icon = ICON_MAP[item.iconName]
+                const isPostAdoptionItem = item.id === 'alertas-pos-adocao'
+                const dynamicAlertCount = isPostAdoptionItem
+                  ? typeof sosAlertsCount === 'number'
+                    ? sosAlertsCount
+                    : item.alertCount
+                  : item.alertCount
+                const hasActiveAlerts =
+                  item.isAlert &&
+                  typeof dynamicAlertCount === 'number' &&
+                  dynamicAlertCount > 0
+
                 return (
                   <HelpActionItem
                     key={item.id}
@@ -177,26 +199,35 @@ export function StaffMenuPage({
                     title={item.title}
                     description={item.description}
                     iconContainerClass={
-                      item.isAlert
+                      hasActiveAlerts
                         ? 'bg-red-50 text-red-600'
                         : 'bg-brand-soft text-brand'
                     }
                     cardClassName={
-                      item.isAlert
+                      hasActiveAlerts
                         ? 'border-red-200 hover:border-red-300 hover:bg-red-50/40'
                         : 'border-stone-200/90 hover:border-stone-300 hover:bg-stone-50/70'
                     }
                     titleClassName={
-                      item.isAlert ? 'text-red-700' : 'text-stone-900'
+                      hasActiveAlerts ? 'text-red-700' : 'text-stone-900'
                     }
                     badge={
-                      item.isAlert && typeof item.alertCount === 'number' ? (
-                        <span
-                          aria-label={`${item.alertCount} casos`}
-                          className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white tabular-nums"
-                        >
-                          {item.alertCount}
-                        </span>
+                      item.isAlert && typeof dynamicAlertCount === 'number' ? (
+                        hasActiveAlerts ? (
+                          <span
+                            aria-label={`${dynamicAlertCount} casos`}
+                            className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white tabular-nums"
+                          >
+                            {dynamicAlertCount}
+                          </span>
+                        ) : (
+                          <span
+                            aria-label="0 casos pendentes"
+                            className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full border border-brand-border bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand tabular-nums"
+                          >
+                            0
+                          </span>
+                        )
                       ) : null
                     }
                     onClick={() => {
@@ -204,8 +235,32 @@ export function StaffMenuPage({
                         onOpenFosterHomes?.()
                         return
                       }
+                      if (item.id === 'cadastrar-animal') {
+                        onOpenRegisterAnimal?.()
+                        return
+                      }
                       if (item.id === 'feiras-qrcode') {
                         onOpenFairQr?.()
+                        return
+                      }
+                      if (item.id === 'alertas-pos-adocao') {
+                        onOpenPostAdoptionAlerts?.()
+                        return
+                      }
+                      if (item.id === 'lancar-despesa') {
+                        onOpenLaunchExpense?.()
+                        return
+                      }
+                      if (item.id === 'despesas-telegram') {
+                        onOpenTelegramBotConfig?.()
+                        return
+                      }
+                      if (item.id === 'painel-transparencia') {
+                        onOpenAccountability?.()
+                        return
+                      }
+                      if (item.id === 'cotas-apadrinhamento') {
+                        onOpenSponsorshipQuotas?.()
                         return
                       }
                       setSelectedItem(item)
@@ -241,8 +296,32 @@ export function StaffMenuPage({
                         onOpenFosterHomes?.()
                         return
                       }
+                      if (item.id === 'cadastrar-animal') {
+                        onOpenRegisterAnimal?.()
+                        return
+                      }
                       if (item.id === 'feiras-qrcode') {
                         onOpenFairQr?.()
+                        return
+                      }
+                      if (item.id === 'alertas-pos-adocao') {
+                        onOpenPostAdoptionAlerts?.()
+                        return
+                      }
+                      if (item.id === 'lancar-despesa') {
+                        onOpenLaunchExpense?.()
+                        return
+                      }
+                      if (item.id === 'despesas-telegram') {
+                        onOpenTelegramBotConfig?.()
+                        return
+                      }
+                      if (item.id === 'painel-transparencia') {
+                        onOpenAccountability?.()
+                        return
+                      }
+                      if (item.id === 'cotas-apadrinhamento') {
+                        onOpenSponsorshipQuotas?.()
                         return
                       }
                       setSelectedItem(item)
@@ -275,8 +354,32 @@ export function StaffMenuPage({
                         onOpenFosterHomes?.()
                         return
                       }
+                      if (item.id === 'cadastrar-animal') {
+                        onOpenRegisterAnimal?.()
+                        return
+                      }
                       if (item.id === 'feiras-qrcode') {
                         onOpenFairQr?.()
+                        return
+                      }
+                      if (item.id === 'alertas-pos-adocao') {
+                        onOpenPostAdoptionAlerts?.()
+                        return
+                      }
+                      if (item.id === 'lancar-despesa') {
+                        onOpenLaunchExpense?.()
+                        return
+                      }
+                      if (item.id === 'despesas-telegram') {
+                        onOpenTelegramBotConfig?.()
+                        return
+                      }
+                      if (item.id === 'painel-transparencia') {
+                        onOpenAccountability?.()
+                        return
+                      }
+                      if (item.id === 'cotas-apadrinhamento') {
+                        onOpenSponsorshipQuotas?.()
                         return
                       }
                       setSelectedItem(item)
@@ -287,7 +390,7 @@ export function StaffMenuPage({
             </div>
           </section>
 
-          <div className="pt-1">
+          <div className="space-y-3 pt-1">
             <button
               type="button"
               onClick={onLogout}
@@ -295,6 +398,36 @@ export function StaffMenuPage({
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
               <span>Sair</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onResetDemoData?.()
+                setResetDone(true)
+                setTimeout(() => setResetDone(false), 3000)
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs font-semibold text-stone-600 transition-colors hover:border-stone-300 hover:bg-stone-100 hover:text-stone-800 active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              {resetDone ? (
+                <>
+                  <CheckCircle2
+                    className="h-3.5 w-3.5 text-brand"
+                    aria-hidden="true"
+                  />
+                  <span className="text-brand">
+                    Dados de demonstração restaurados!
+                  </span>
+                </>
+              ) : (
+                <>
+                  <RotateCcw
+                    className="h-3.5 w-3.5 text-stone-500"
+                    aria-hidden="true"
+                  />
+                  <span>Restaurar dados iniciais de demonstração</span>
+                </>
+              )}
             </button>
           </div>
         </main>
