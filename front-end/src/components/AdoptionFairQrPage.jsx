@@ -27,10 +27,30 @@ import {
 import { FairPenQrTotemModal } from './FairPenQrTotemModal'
 import { FairPenScannedPage } from './FairPenScannedPage'
 
-export function AdoptionFairQrPage({ onBack }) {
-  const [pens, setPens] = useState(INITIAL_FAIR_PENS)
-  const [adoptedPets, setAdoptedPets] = useState(INITIAL_FAIR_ADOPTED_PETS)
-  const [baseAnimals] = useState(INITIAL_RESCUED_ANIMALS)
+export function AdoptionFairQrPage({
+  onBack,
+  onOpenAdoptionJourney,
+  pens: externalPens,
+  onPensChange,
+  adoptedPets: externalAdoptedPets,
+  onAdoptedPetsChange,
+  baseAnimals: externalBaseAnimals,
+}) {
+  const [internalPens, setInternalPens] = useState(INITIAL_FAIR_PENS)
+  const [internalAdoptedPets, setInternalAdoptedPets] = useState(
+    INITIAL_FAIR_ADOPTED_PETS,
+  )
+  const [internalBaseAnimals] = useState(INITIAL_RESCUED_ANIMALS)
+
+  const pens = externalPens ?? internalPens
+  const setPens = onPensChange ?? setInternalPens
+  const adoptedPets = externalAdoptedPets ?? internalAdoptedPets
+  const setAdoptedPets = onAdoptedPetsChange ?? setInternalAdoptedPets
+  const baseAnimals = externalBaseAnimals ?? internalBaseAnimals
+
+  const availableBaseAnimals = baseAnimals.filter(
+    (animal) => !adoptedPets.some((a) => a.animalId === animal.id),
+  )
 
   // Modal: Criar novo cercadinho / baia
   const [createPenOpen, setCreatePenOpen] = useState(false)
@@ -43,7 +63,7 @@ export function AdoptionFairQrPage({ onBack }) {
   // Modal: Adicionar animal da base a um cercadinho existente
   const [targetPenId, setTargetPenId] = useState(null)
   const [addAnimalId, setAddAnimalId] = useState(
-    INITIAL_RESCUED_ANIMALS[0]?.id ?? '',
+    availableBaseAnimals[0]?.id ?? '',
   )
   const [addDifferentiation, setAddDifferentiation] = useState('')
   const [addAnimalError, setAddAnimalError] = useState('')
@@ -132,7 +152,7 @@ export function AdoptionFairQrPage({ onBack }) {
 
     for (const id of chosenIds) {
       if (!selectedPenAnimals[id]?.trim()) {
-        const found = baseAnimals.find((a) => a.id === id)
+        const found = availableBaseAnimals.find((a) => a.id === id)
         setCreatePenError(
           `Informe como diferenciar ${found?.name ?? 'o animal'} no cercadinho (ex: pelagem, coleira).`,
         )
@@ -142,7 +162,7 @@ export function AdoptionFairQrPage({ onBack }) {
 
     const animalsForPen = chosenIds
       .map((id) => {
-        const base = baseAnimals.find((item) => item.id === id)
+        const base = availableBaseAnimals.find((item) => item.id === id)
         if (!base) return null
         return {
           id: createEntityId('pen-pet'),
@@ -164,7 +184,7 @@ export function AdoptionFairQrPage({ onBack }) {
       id: createEntityId('baia'),
       number: cleanNumber,
       name: cleanName,
-      qrCodeUrl: `https://voluntariadpet.org/feira/baia-${cleanNumber}`,
+      qrCodeUrl: `/?baia=${cleanNumber}`,
       animals: animalsForPen,
     }
 
@@ -174,7 +194,7 @@ export function AdoptionFairQrPage({ onBack }) {
 
   function handleOpenAddAnimalToPen(pen) {
     setTargetPenId(pen.id)
-    setAddAnimalId(baseAnimals[0]?.id ?? '')
+    setAddAnimalId(availableBaseAnimals[0]?.id ?? '')
     setAddDifferentiation('')
     setAddAnimalError('')
   }
@@ -193,7 +213,7 @@ export function AdoptionFairQrPage({ onBack }) {
     event.preventDefault()
     if (!targetPen) return
 
-    const base = baseAnimals.find((item) => item.id === addAnimalId)
+    const base = availableBaseAnimals.find((item) => item.id === addAnimalId)
     if (!base) {
       setAddAnimalError('Selecione um animal da base.')
       return
@@ -336,6 +356,7 @@ export function AdoptionFairQrPage({ onBack }) {
           window.scrollTo({ top: 0, behavior: 'smooth' })
         }}
         onAdoptAnimal={handleVisitorAdoptAnimal}
+        onOpenAdoptionJourney={onOpenAdoptionJourney}
       />
     )
   }
@@ -758,7 +779,7 @@ export function AdoptionFairQrPage({ onBack }) {
                 </div>
 
                 <div className="space-y-2.5">
-                  {baseAnimals.map((animal) => {
+                  {availableBaseAnimals.map((animal) => {
                     const isSelected = Object.prototype.hasOwnProperty.call(
                       selectedPenAnimals,
                       animal.id,
@@ -953,7 +974,7 @@ export function AdoptionFairQrPage({ onBack }) {
                       }}
                       className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-brand focus:outline-none cursor-pointer"
                     >
-                      {baseAnimals.map((animal) => (
+                      {availableBaseAnimals.map((animal) => (
                         <option key={animal.id} value={animal.id}>
                           {animal.name} — {animal.species} · {animal.sex}
                           {animal.weight ? ` · ${animal.weight}` : ''} ·{' '}

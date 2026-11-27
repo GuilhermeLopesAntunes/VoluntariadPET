@@ -10,30 +10,39 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
-import {
-  SHELTER_DISPLAY_NAME,
-  buildQrMatrix,
-} from '../data/fairQrData'
+import { SHELTER_DISPLAY_NAME } from '../data/fairQrData'
+import { buildRealQrCodeMatrix } from '../data/transparencyData'
 
-function QrMatrixSvg({ seed, className = 'h-full w-full' }) {
-  const matrix = buildQrMatrix(seed)
-  const size = matrix.length
+function getPenScannableUrl(pen) {
+  if (!pen) return ''
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://voluntariadpet.org'
+  return `${origin}/?baia=${encodeURIComponent(pen.number)}`
+}
+
+function QrMatrixSvg({ url, className = 'h-full w-full' }) {
+  const matrix = buildRealQrCodeMatrix(url)
+  const moduleCount = matrix.length
+  const quietZone = 3
+  const viewBoxSize = moduleCount + quietZone * 2
 
   return (
     <svg
-      viewBox={`0 0 ${size} ${size}`}
+      viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
       shapeRendering="crispEdges"
       className={className}
       aria-hidden="true"
     >
-      <rect width={size} height={size} fill="#ffffff" />
+      <rect width={viewBoxSize} height={viewBoxSize} fill="#ffffff" />
       {matrix.map((row, rIdx) =>
         row.map((cell, cIdx) =>
           cell ? (
             <rect
               key={`${rIdx}-${cIdx}`}
-              x={cIdx}
-              y={rIdx}
+              x={cIdx + quietZone}
+              y={rIdx + quietZone}
               width={1}
               height={1}
               fill="#1c1917"
@@ -53,25 +62,28 @@ function escapeHtml(raw) {
     .replace(/"/g, '&quot;')
 }
 
-function buildQrSvgMarkup(seed) {
-  const matrix = buildQrMatrix(seed)
-  const size = matrix.length
+function buildQrSvgMarkup(url) {
+  const matrix = buildRealQrCodeMatrix(url)
+  const moduleCount = matrix.length
+  const quietZone = 3
+  const viewBoxSize = moduleCount + quietZone * 2
   const rects = []
 
-  for (let r = 0; r < size; r += 1) {
-    for (let c = 0; c < size; c += 1) {
+  for (let r = 0; r < moduleCount; r += 1) {
+    for (let c = 0; c < moduleCount; c += 1) {
       if (matrix[r][c]) {
         rects.push(
-          `<rect x="${c}" y="${r}" width="1" height="1" fill="#1c1917" />`,
+          `<rect x="${c + quietZone}" y="${r + quietZone}" width="1" height="1" fill="#1c1917" />`,
         )
       }
     }
   }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" style="width:100%;height:100%;display:block;"><rect width="${size}" height="${size}" fill="#ffffff"/>${rects.join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBoxSize} ${viewBoxSize}" shape-rendering="crispEdges" style="width:100%;height:100%;display:block;"><rect width="${viewBoxSize}" height="${viewBoxSize}" fill="#ffffff"/>${rects.join('')}</svg>`
 }
 
 function printSquareTotemPdf(pen) {
+  const scannableUrl = getPenScannableUrl(pen)
   const brandColor =
     getComputedStyle(document.documentElement)
       .getPropertyValue('--brand-color')
@@ -103,7 +115,7 @@ function printSquareTotemPdf(pen) {
           .join('')
       : `<div class="animal-card"><div class="animal-meta">Aponte a câmera para ver os animais disponíveis neste cercadinho.</div></div>`
 
-  const qrSvg = buildQrSvgMarkup(pen.qrCodeUrl)
+  const qrSvg = buildQrSvgMarkup(scannableUrl)
 
   const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -332,7 +344,7 @@ function printSquareTotemPdf(pen) {
 
     <footer class="totem-footer">
       <span>Expositor quadrado · ${escapeHtml(penHeading)}</span>
-      <span>${escapeHtml(pen.qrCodeUrl)}</span>
+      <span>${escapeHtml(scannableUrl)}</span>
     </footer>
   </div>
 </body>
@@ -371,6 +383,7 @@ function printSquareTotemPdf(pen) {
 
 export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
   const [copiedQrUrl, setCopiedQrUrl] = useState(false)
+  const scannableUrl = getPenScannableUrl(pen)
 
   async function handleCopyQrLink(url) {
     try {
@@ -499,7 +512,7 @@ export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
                   {/* Lado direito: QR Code + "Adote em poucos cliques" */}
                   <div className="col-span-5 flex h-full flex-col items-center justify-center rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-center">
                     <div className="aspect-square w-full max-w-[112px] rounded-xl border-2 border-brand bg-white p-2 shadow-2xs">
-                      <QrMatrixSvg seed={pen.qrCodeUrl} />
+                      <QrMatrixSvg url={scannableUrl} />
                     </div>
                     <p className="mt-2 inline-flex items-center justify-center gap-1 text-[11px] leading-tight font-extrabold text-brand">
                       <Sparkles
@@ -517,7 +530,7 @@ export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
                 {/* Rodapé compacto do expositor quadrado */}
                 <footer className="flex items-center justify-between gap-2 border-t border-stone-200 pt-1.5 text-[9px] font-medium text-stone-500">
                   <span>Expositor quadrado (14×14 cm)</span>
-                  <span className="truncate font-mono">{pen.qrCodeUrl}</span>
+                  <span className="truncate font-mono">{scannableUrl}</span>
                 </footer>
               </div>
 
@@ -548,11 +561,11 @@ export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
 
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2">
                   <span className="min-w-0 flex-1 truncate font-mono text-xs text-stone-600">
-                    {pen.qrCodeUrl}
+                    {scannableUrl}
                   </span>
                   <button
                     type="button"
-                    onClick={() => handleCopyQrLink(pen.qrCodeUrl)}
+                    onClick={() => handleCopyQrLink(scannableUrl)}
                     className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100 cursor-pointer"
                   >
                     {copiedQrUrl ? (
