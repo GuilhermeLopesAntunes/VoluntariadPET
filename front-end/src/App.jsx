@@ -42,6 +42,43 @@ const LOCAL_PHOTO_BY_ANIMAL_ID = new Map(
   INITIAL_RESCUED_ANIMALS.map((a) => [a.id, a.photo]),
 )
 
+const SESSION_STORAGE_AUTH_KEY = 'voluntariadpet_auth_session'
+const SESSION_STORAGE_VIEW_KEY = 'voluntariadpet_active_view'
+
+function loadAuthSession() {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_AUTH_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function loadActiveView(initialBaiaNumber, hasSession) {
+  if (initialBaiaNumber) return 'public-scanned-pen'
+  if (typeof window === 'undefined') return 'home'
+  try {
+    const savedView = window.sessionStorage.getItem(SESSION_STORAGE_VIEW_KEY)
+    if (!savedView) return 'home'
+    const staffOnlyViews = new Set([
+      'staff-menu',
+      'register-animal',
+      'launch-expense',
+      'telegram-bot-config',
+      'foster-homes',
+      'fair-qr',
+      'post-adoption-alerts',
+    ])
+    if (staffOnlyViews.has(savedView) && !hasSession) {
+      return 'staff-login'
+    }
+    return savedView
+  } catch {
+    return 'home'
+  }
+}
+
 function getInitialBaiaFromUrl() {
   if (typeof window === 'undefined') return null
   const params = new URLSearchParams(window.location.search)
@@ -52,13 +89,24 @@ function getInitialBaiaFromUrl() {
 function App() {
   const initialBaiaNumber = getInitialBaiaFromUrl()
 
+  const [staffSession, setStaffSession] = useState(() => loadAuthSession())
   const [activeView, setActiveView] = useState(() =>
-    initialBaiaNumber ? 'public-scanned-pen' : 'home',
+    loadActiveView(initialBaiaNumber, Boolean(loadAuthSession())),
   )
   const [activeTab, setActiveTab] = useState('inicio')
-  const [staffSession, setStaffSession] = useState(null)
 
-  const [staffProfile, setStaffProfile] = useState(INITIAL_STAFF_PROFILE)
+  const [staffProfile, setStaffProfile] = useState(() => {
+    const saved = loadAuthSession()
+    if (saved?.name) {
+      return {
+        id: saved.staffId || INITIAL_STAFF_PROFILE.id,
+        name: saved.name,
+        roles: saved.roles || INITIAL_STAFF_PROFILE.roles,
+        photo: saved.photo ?? null,
+      }
+    }
+    return INITIAL_STAFF_PROFILE
+  })
   const [sosAlerts, setSosAlerts] = useState([])
   const [recentChecks, setRecentChecks] = useState([])
   const [fosterHomes, setFosterHomes] = useState([])
@@ -194,19 +242,25 @@ function App() {
     syncFromBackend()
   }, [syncFromBackend])
 
-  // Integração com o botão Voltar do celular / navegador (History API)
+  // Integração com o botão Voltar do celular / navegador (History API) + persistência de view na sessão
   useEffect(() => {
     if (typeof window === 'undefined') return
 
-    const initialView = getInitialBaiaFromUrl()
-      ? 'public-scanned-pen'
-      : 'home'
+    const initialView = loadActiveView(
+      getInitialBaiaFromUrl(),
+      Boolean(loadAuthSession()),
+    )
     window.history.replaceState({ view: initialView }, '')
 
     function handlePopState(event) {
       const targetView = event.state?.view || 'home'
       isPopStateNavigation.current = true
       setActiveView(targetView)
+      try {
+        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, targetView)
+      } catch {
+        // ignore
+      }
       if (targetView === 'home') {
         setActiveTab('inicio')
       }
@@ -217,12 +271,15 @@ function App() {
   }, [])
 
   function navigateToView(nextView) {
-    if (
-      typeof window !== 'undefined' &&
-      !isPopStateNavigation.current &&
-      nextView !== activeView
-    ) {
-      window.history.pushState({ view: nextView }, '')
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, nextView)
+      } catch {
+        // ignore
+      }
+      if (!isPopStateNavigation.current && nextView !== activeView) {
+        window.history.pushState({ view: nextView }, '')
+      }
     }
     isPopStateNavigation.current = false
     setActiveView(nextView)
@@ -397,6 +454,16 @@ function App() {
 
   function handleStaffLoginSuccess(sessionData) {
     setStaffSession(sessionData)
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem(
+          SESSION_STORAGE_AUTH_KEY,
+          JSON.stringify(sessionData),
+        )
+      } catch {
+        // ignore
+      }
+    }
     if (sessionData?.name) {
       setStaffProfile((prev) => ({
         ...prev,
@@ -411,8 +478,27 @@ function App() {
 
   function handleUpdateStaffProfile(nextProfile) {
     setStaffProfile(nextProfile)
+    if (staffSession) {
+      const updatedSession = {
+        ...staffSession,
+        name: nextProfile.name,
+        roles: nextProfile.roles,
+        photo: nextProfile.photo,
+      }
+      setStaffSession(updatedSession)
+      if (typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.setItem(
+            SESSION_STORAGE_AUTH_KEY,
+            JSON.stringify(updatedSession),
+          )
+        } catch {
+          // ignore
+        }
+      }
+    }
     api
-      .updateStaffProfile(nextProfile.id || 'staff-marina', {
+      .updateStaffProfile(nextProfile.id || 'staff-admin', {
         name: nextProfile.name,
         roles: nextProfile.roles,
         photoUrl: nextProfile.photo,
@@ -422,6 +508,14 @@ function App() {
 
   function handleStaffLogout() {
     setStaffSession(null)
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem(SESSION_STORAGE_AUTH_KEY)
+        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, 'home')
+      } catch {
+        // ignore
+      }
+    }
     navigateToView('home')
   }
 
