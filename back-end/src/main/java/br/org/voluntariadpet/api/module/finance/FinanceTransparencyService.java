@@ -70,6 +70,44 @@ public class FinanceTransparencyService {
     }
 
     @Transactional
+    public SponsorshipQuotaResponse updateQuota(String quotaId, CreateQuotaRequest req) {
+        SponsorshipQuota q = quotaRepo.findById(quotaId)
+                .orElseThrow(() -> new IllegalArgumentException("Cota nao localizada: " + quotaId));
+
+        if (req.categoryKey() != null && !req.categoryKey().isBlank()) {
+            q.setCategoryKey(req.categoryKey().trim());
+        }
+        if (req.categoryLabel() != null && !req.categoryLabel().isBlank()) {
+            q.setCategoryLabel(req.categoryLabel().trim());
+        }
+        if (req.title() != null && !req.title().isBlank()) {
+            q.setTitle(req.title().trim());
+        }
+        if (req.impactSummary() != null && !req.impactSummary().isBlank()) {
+            q.setImpactSummary(req.impactSummary().trim());
+        }
+        if (req.description() != null) {
+            q.setDescription(req.description().trim());
+        }
+        if (req.quotaValue() != null && req.quotaValue().compareTo(BigDecimal.ZERO) > 0) {
+            q.setQuotaValue(req.quotaValue());
+        }
+        if (req.totalQuotas() > 0) {
+            q.setTotalQuotas(Math.max(1, req.totalQuotas()));
+        }
+
+        return toQuotaDto(quotaRepo.save(q));
+    }
+
+    @Transactional
+    public Map<String, String> deleteQuota(String quotaId) {
+        SponsorshipQuota q = quotaRepo.findById(quotaId)
+                .orElseThrow(() -> new IllegalArgumentException("Cota nao localizada: " + quotaId));
+        quotaRepo.delete(q);
+        return Map.of("deletedId", quotaId, "status", "DELETED");
+    }
+
+    @Transactional
     public SponsorshipQuotaResponse sponsorQuota(String quotaId, ConfirmSponsorshipRequest req) {
         SponsorshipQuota quota = quotaRepo.findById(quotaId)
                 .orElseThrow(() -> new IllegalArgumentException("Cota nao localizada: " + quotaId));

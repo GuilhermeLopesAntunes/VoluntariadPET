@@ -30,6 +30,19 @@ public class FinanceTransparencyController {
         return finSvc.createQuota(payload);
     }
 
+    @PutMapping("/quotas/{quotaId}")
+    public SponsorshipQuotaResponse atualizarCota(
+            @PathVariable String quotaId,
+            @RequestBody CreateQuotaRequest payload
+    ) {
+        return finSvc.updateQuota(quotaId, payload);
+    }
+
+    @DeleteMapping("/quotas/{quotaId}")
+    public Map<String, String> excluirCota(@PathVariable String quotaId) {
+        return finSvc.deleteQuota(quotaId);
+    }
+
     @PostMapping("/quotas/{quotaId}/sponsor")
     public SponsorshipQuotaResponse apadrinharCota(
             @PathVariable String quotaId,

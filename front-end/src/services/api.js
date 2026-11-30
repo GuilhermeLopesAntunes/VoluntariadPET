@@ -203,6 +203,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateQuota: (quotaId, payload) =>
+    requestJson(`/api/finance/quotas/${encodeURIComponent(quotaId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteQuota: (quotaId) =>
+    requestJson(`/api/finance/quotas/${encodeURIComponent(quotaId)}`, {
+      method: 'DELETE',
+    }),
   sponsorQuota: (quotaId, payload) =>
     requestJson(`/api/finance/quotas/${encodeURIComponent(quotaId)}/sponsor`, {
       method: 'POST',

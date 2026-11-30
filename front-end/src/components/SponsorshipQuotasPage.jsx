@@ -10,10 +10,12 @@ import {
   Gift,
   Heart,
   PawPrint,
+  Pencil,
   Plus,
   QrCode,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Users,
   X,
 } from 'lucide-react'
@@ -70,6 +72,8 @@ export function SponsorshipQuotasPage({
   quotas = [],
   onSponsorQuota,
   onCreateQuota,
+  onUpdateQuota,
+  onDeleteQuota,
   onOpenAccountability,
   isStaffMode = false,
 }) {
@@ -89,8 +93,9 @@ export function SponsorshipQuotasPage({
   const [sponsorError, setSponsorError] = useState('')
   const [sponsorSuccess, setSponsorSuccess] = useState(false)
 
-  // Modal: Criar nova cota / campanha (para a equipe ou criação rápida)
+  // Modal: Criar ou Editar cota / campanha (para a equipe)
   const [createOpen, setCreateOpen] = useState(false)
+  const [editingQuotaId, setEditingQuotaId] = useState(null)
   const [newTitle, setNewTitle] = useState('')
   const [newCategoryKey, setNewCategoryKey] = useState('racao')
   const [customCategoryLabel, setCustomCategoryLabel] = useState('')
@@ -99,6 +104,44 @@ export function SponsorshipQuotasPage({
   const [newQuotaValue, setNewQuotaValue] = useState('90')
   const [newTotalQuotas, setNewTotalQuotas] = useState('15')
   const [createError, setCreateError] = useState('')
+
+  function resetQuotaForm() {
+    setEditingQuotaId(null)
+    setNewTitle('')
+    setCustomCategoryLabel('')
+    setNewCategoryKey('racao')
+    setNewImpact('')
+    setNewDescription('')
+    setNewQuotaValue('90')
+    setNewTotalQuotas('15')
+    setCreateError('')
+  }
+
+  function handleOpenCreateQuota() {
+    resetQuotaForm()
+    setCreateOpen(true)
+  }
+
+  function handleOpenEditQuota(quota) {
+    setEditingQuotaId(quota.id)
+    setNewTitle(quota.title ?? '')
+    const isKnownCat = SPONSORSHIP_CATEGORIES.some(
+      (c) => c.id !== 'todas' && c.id === quota.categoryKey,
+    )
+    if (isKnownCat) {
+      setNewCategoryKey(quota.categoryKey)
+      setCustomCategoryLabel('')
+    } else {
+      setNewCategoryKey('personalizada')
+      setCustomCategoryLabel(quota.categoryLabel ?? '')
+    }
+    setNewImpact(quota.impactSummary ?? '')
+    setNewDescription(quota.description ?? '')
+    setNewQuotaValue(String(quota.quotaValue ?? 90))
+    setNewTotalQuotas(String(quota.totalQuotas ?? 15))
+    setCreateError('')
+    setCreateOpen(true)
+  }
 
   // Categorias dinâmicas (padrão + categorias personalizadas criadas)
   const customCategories = Array.from(
@@ -270,6 +313,25 @@ export function SponsorshipQuotasPage({
     const resolvedCategoryLabel =
       newCategoryKey === 'personalizada' ? cleanCustomCat : catObj.label
 
+    if (editingQuotaId) {
+      const updatedPayload = {
+        id: editingQuotaId,
+        categoryKey: resolvedCategoryKey,
+        categoryLabel: resolvedCategoryLabel,
+        title: cleanTitle,
+        impactSummary: cleanImpact,
+        description:
+          newDescription.trim() ||
+          'Campanha de apadrinhamento direto com prestação de contas integral.',
+        quotaValue: valNum,
+        totalQuotas: totalNum,
+      }
+      onUpdateQuota?.(editingQuotaId, updatedPayload)
+      resetQuotaForm()
+      setCreateOpen(false)
+      return
+    }
+
     const created = {
       id: `cota-${Date.now()}`,
       categoryKey: resolvedCategoryKey,
@@ -287,14 +349,7 @@ export function SponsorshipQuotasPage({
     }
 
     onCreateQuota?.(created)
-    setNewTitle('')
-    setCustomCategoryLabel('')
-    setNewCategoryKey('racao')
-    setNewImpact('')
-    setNewDescription('')
-    setNewQuotaValue('90')
-    setNewTotalQuotas('15')
-    setCreateError('')
+    resetQuotaForm()
     setCreateOpen(false)
   }
 
@@ -384,7 +439,7 @@ export function SponsorshipQuotasPage({
             {isStaffMode && (
               <button
                 type="button"
-                onClick={() => setCreateOpen(true)}
+                onClick={handleOpenCreateQuota}
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-brand-border bg-brand-soft px-4 py-2.5 text-xs font-bold text-brand transition-colors hover:bg-stone-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -469,13 +524,35 @@ export function SponsorshipQuotasPage({
                         </h3>
                       </div>
 
-                      <div className="shrink-0 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-right">
-                        <span className="block text-[10px] font-medium text-stone-500">
-                          1 cota
-                        </span>
-                        <span className="text-sm font-extrabold text-brand tabular-nums">
-                          {formatBrlCurrency(quota.quotaValue)}
-                        </span>
+                      <div className="flex shrink-0 items-start gap-1.5">
+                        {isStaffMode && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditQuota(quota)}
+                              aria-label={`Editar campanha ${quota.title}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-600 shadow-2xs transition-colors hover:bg-stone-100 hover:text-brand cursor-pointer"
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteQuota?.(quota.id)}
+                              aria-label={`Excluir campanha ${quota.title}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 shadow-2xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
+                        <div className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-right">
+                          <span className="block text-[10px] font-medium text-stone-500">
+                            1 cota
+                          </span>
+                          <span className="text-sm font-extrabold text-brand tabular-nums">
+                            {formatBrlCurrency(quota.quotaValue)}
+                          </span>
+                        </div>
                       </div>
                     </div>
 
@@ -931,10 +1008,14 @@ export function SponsorshipQuotasPage({
                 </span>
                 <div>
                   <Dialog.Title className="text-base font-bold text-stone-900">
-                    Nova Cota de Apadrinhamento
+                    {editingQuotaId
+                      ? 'Editar Campanha de Cota'
+                      : 'Nova Cota de Apadrinhamento'}
                   </Dialog.Title>
                   <Dialog.Description className="text-xs text-stone-500">
-                    Crie uma meta de ração, vacina ou campanha
+                    {editingQuotaId
+                      ? 'Atualize os dados, valor ou meta desta campanha'
+                      : 'Crie uma meta de ração, vacina ou campanha'}
                   </Dialog.Description>
                 </div>
               </div>
@@ -1177,7 +1258,7 @@ export function SponsorshipQuotasPage({
                   type="submit"
                   className="rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white hover:bg-brand-hover cursor-pointer"
                 >
-                  Publicar cota
+                  {editingQuotaId ? 'Salvar alterações' : 'Publicar cota'}
                 </button>
               </div>
             </form>

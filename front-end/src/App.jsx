@@ -788,6 +788,27 @@ function App() {
       .catch(() => {})
   }
 
+  function handleUpdateQuota(quotaId, updatedQuota) {
+    setSponsorshipQuotas((prev) =>
+      prev.map((q) => (q.id === quotaId ? { ...q, ...updatedQuota } : q)),
+    )
+    api
+      .updateQuota(quotaId, updatedQuota)
+      .then((saved) => {
+        if (saved?.id) {
+          setSponsorshipQuotas((prev) =>
+            prev.map((q) => (q.id === saved.id ? saved : q)),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+
+  function handleDeleteQuota(quotaId) {
+    setSponsorshipQuotas((prev) => prev.filter((q) => q.id !== quotaId))
+    api.deleteQuota(quotaId).catch(() => {})
+  }
+
   function handleOpenRegisterAnimal() {
     navigateToView('register-animal')
   }
@@ -1242,6 +1263,8 @@ function App() {
         quotas={sponsorshipQuotas}
         onSponsorQuota={handleSponsorQuota}
         onCreateQuota={handleCreateQuota}
+        onUpdateQuota={handleUpdateQuota}
+        onDeleteQuota={handleDeleteQuota}
         onOpenAccountability={() =>
           handleOpenAccountability('sponsorship-quotas')
         }
