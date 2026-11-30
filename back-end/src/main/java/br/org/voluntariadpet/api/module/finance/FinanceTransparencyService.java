@@ -8,8 +8,12 @@ import br.org.voluntariadpet.api.repository.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -219,6 +223,81 @@ public class FinanceTransparencyService {
                 "TELEGRAM_BOT_OCR"
         );
         return launchExpense(sim);
+    }
+
+    @Transactional
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> processTelegramWebhook(Map<String, Object> update) {
+        Map<String, Object> res = new LinkedHashMap<>();
+        TelegramBotConfig cfg = botRepo.findAll().stream().findFirst().orElse(null);
+        if (update == null || cfg == null) {
+            res.put("ok", false);
+            res.put("action", "IGNORED_NO_CONFIG");
+            return res;
+        }
+
+        Map<String, Object> msg = (Map<String, Object>) update.getOrDefault("message", Map.of());
+        Map<String, Object> from = (Map<String, Object>) msg.getOrDefault("from", Map.of());
+        Map<String, Object> chat = (Map<String, Object>) msg.getOrDefault("chat", Map.of());
+
+        String rawUser = String.valueOf(from.getOrDefault("username", "marinacosta_pet"));
+        String username = rawUser.startsWith("@") ? rawUser : "@" + rawUser;
+        String firstName = String.valueOf(from.getOrDefault("first_name", "Voluntario(a) Financeiro"));
+        String chatId = String.valueOf(chat.getOrDefault("id", "549182301"));
+        String text = msg.get("text") != null ? String.valueOf(msg.get("text")).trim()
+                : (msg.get("caption") != null ? String.valueOf(msg.get("caption")).trim() : "");
+
+        if (text.toLowerCase().startsWith("/vincular")) {
+            TelegramAuthorizedSender s = TelegramAuthorizedSender.builder()
+                    .botConfig(cfg)
+                    .volunteerName(firstName)
+                    .telegramUsername(username)
+                    .telegramChatId(chatId)
+                    .role("Vinculado via comando /vincular")
+                    .build();
+            cfg.getAuthorizedSenders().add(s);
+            botRepo.save(cfg);
+            res.put("ok", true);
+            res.put("action", "SENDER_PAIRED");
+            res.put("telegramUsername", username);
+            return res;
+        }
+
+        BigDecimal parsedVal = BigDecimal.valueOf(420.00);
+        Matcher m = Pattern.compile("(\\d+[.,]\\d{2})").matcher(text);
+        if (m.find()) {
+            try {
+                parsedVal = new BigDecimal(m.group(1).replace(",", "."));
+            } catch (Exception ignored) {
+            }
+        }
+
+        String title = text.isBlank()
+                ? "Cupom Fiscal via Webhook Telegram · Insumos Resgate"
+                : "Cupom Telegram (" + username + "): " + text;
+        String cat = formatCatKeyLower(cfg.getDefaultCategoryKey());
+
+        MonthlyReportResponse updatedReport = launchExpense(new CreateExpenseRequest(
+                "2026-11",
+                "Hoje",
+                cat,
+                title,
+                "AgroPet Norte Distribuidora LTDA",
+                "24.819.302/0001-44",
+                "NFC-e #TG-WH-" + (1000 + new Random().nextInt(9000)),
+                "Recebido via Webhook Oficial do Telegram (" + username + ")",
+                parsedVal,
+                cfg.getBotUsername() + " · Webhook Automático",
+                null,
+                List.of(title + " — R$ " + parsedVal),
+                "TELEGRAM_BOT_OCR"
+        ));
+
+        res.put("ok", true);
+        res.put("action", "EXPENSE_REGISTERED");
+        res.put("amount", parsedVal);
+        res.put("reportMonth", updatedReport.id());
+        return res;
     }
 
     public static ExpenseCategoryKey parseCatKey(String raw) {

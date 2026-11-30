@@ -23,7 +23,10 @@ public class RescuedAnimalService {
 
     @Transactional(readOnly = true)
     public List<AnimalResponse> listAllAnimals() {
-        return animalRepo.findAll().stream().map(RescuedAnimalService::toDto).toList();
+        return animalRepo.findByStatusNotOrderByCreatedAtDesc(AnimalStatus.ADOTADO)
+                .stream()
+                .map(RescuedAnimalService::toDto)
+                .toList();
     }
 
     @Transactional(readOnly = true)

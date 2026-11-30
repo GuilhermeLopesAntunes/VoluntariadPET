@@ -9,9 +9,9 @@ WORKDIR /app
 COPY pom.xml .
 RUN mvn dependency:go-offline -B
 
-# Copia o código-fonte e gera o .jar executável
+# Copia o código-fonte, executa os testes unitários e gera o .jar executável
 COPY src ./src
-RUN mvn clean package -DskipTests -B
+RUN mvn clean package -B
 
 # =========================================================
 # Estágio 2: Runtime leve com JRE 21 Alpine

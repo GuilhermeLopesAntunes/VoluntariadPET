@@ -13,36 +13,54 @@ import org.springframework.transaction.annotation.Transactional;
 public class DataSeeder implements CommandLineRunner {
 
     private final StaffMemberRepository staffRepo;
+    private final StaffAccessRequestRepository accessRequestRepo;
     private final RescuedAnimalRepository animalRepo;
     private final FosterHomeRepository fosterRepo;
+    private final FosterAllocationRepository allocRepo;
     private final FairPenRepository penRepo;
+    private final FairPenAnimalRepository penAnimalRepo;
+    private final AdoptionRecordRepository adoptionRecordRepo;
+    private final AdoptionTermRepository termRepo;
     private final AdoptionJourneyPhaseRepository phaseRepo;
     private final PreReturnSosAlertRepository sosRepo;
     private final PetCheckInRepository checkInRepo;
     private final SponsorshipQuotaRepository quotaRepo;
+    private final QuotaSponsorContributionRepository contribRepo;
     private final MonthlyTransparencyReportRepository reportRepo;
     private final TelegramBotConfigRepository botRepo;
 
     public DataSeeder(
             StaffMemberRepository staffRepo,
+            StaffAccessRequestRepository accessRequestRepo,
             RescuedAnimalRepository animalRepo,
             FosterHomeRepository fosterRepo,
+            FosterAllocationRepository allocRepo,
             FairPenRepository penRepo,
+            FairPenAnimalRepository penAnimalRepo,
+            AdoptionRecordRepository adoptionRecordRepo,
+            AdoptionTermRepository termRepo,
             AdoptionJourneyPhaseRepository phaseRepo,
             PreReturnSosAlertRepository sosRepo,
             PetCheckInRepository checkInRepo,
             SponsorshipQuotaRepository quotaRepo,
+            QuotaSponsorContributionRepository contribRepo,
             MonthlyTransparencyReportRepository reportRepo,
             TelegramBotConfigRepository botRepo
     ) {
         this.staffRepo = staffRepo;
+        this.accessRequestRepo = accessRequestRepo;
         this.animalRepo = animalRepo;
         this.fosterRepo = fosterRepo;
+        this.allocRepo = allocRepo;
         this.penRepo = penRepo;
+        this.penAnimalRepo = penAnimalRepo;
+        this.adoptionRecordRepo = adoptionRecordRepo;
+        this.termRepo = termRepo;
         this.phaseRepo = phaseRepo;
         this.sosRepo = sosRepo;
         this.checkInRepo = checkInRepo;
         this.quotaRepo = quotaRepo;
+        this.contribRepo = contribRepo;
         this.reportRepo = reportRepo;
         this.botRepo = botRepo;
     }
@@ -52,10 +70,32 @@ public class DataSeeder implements CommandLineRunner {
     public void run(String... args) {
         seedStaff();
         seedAnimalsAndFairPens();
+        seedInitialAdoptions();
         seedFosterHomes();
         seedJourneyAndPostAdoption();
         seedQuotasAndTransparency();
         seedTelegramBot();
+    }
+
+    @Transactional
+    public void resetAndReseedAll() {
+        reportRepo.deleteAll();
+        contribRepo.deleteAll();
+        quotaRepo.deleteAll();
+        botRepo.deleteAll();
+        checkInRepo.deleteAll();
+        sosRepo.deleteAll();
+        phaseRepo.deleteAll();
+        termRepo.deleteAll();
+        adoptionRecordRepo.deleteAll();
+        penAnimalRepo.deleteAll();
+        penRepo.deleteAll();
+        allocRepo.deleteAll();
+        fosterRepo.deleteAll();
+        animalRepo.deleteAll();
+        accessRequestRepo.deleteAll();
+        staffRepo.deleteAll();
+        run();
     }
 
     private void seedStaff() {
@@ -150,6 +190,94 @@ public class DataSeeder implements CommandLineRunner {
             b3.getAnimals().add(FairPenAnimal.builder().id("pen-pet-5").fairPen(b3).animal(caramelo).differentiation("Coleira amarela · Pelagem caramelo e patinhas brancas").build());
             penRepo.save(b3);
         }
+    }
+
+    private void seedInitialAdoptions() {
+        if (adoptionRecordRepo.count() > 0) return;
+
+        RescuedAnimal bento = animalRepo.findById("pet-bento").orElseGet(() -> animalRepo.save(RescuedAnimal.builder()
+                .id("pet-bento")
+                .name("Bento")
+                .species(AnimalSpecies.CACHORRO)
+                .sex(AnimalSex.MACHO)
+                .size(AnimalSize.PORTE_PEQUENO)
+                .weight("6,4 kg")
+                .story("Cãozinho dócil resgatado e adotado na feira oficial do VoluntariadPET.")
+                .healthChecklist(List.of("Castrado(a)", "Vacina múltipla (V8/V10 ou V4/V5)", "Leishmaniose negativo", "Vermifugado(a)"))
+                .status(AnimalStatus.ADOTADO)
+                .build()));
+
+        AdoptionRecord rec1 = AdoptionRecord.builder()
+                .id("adopted-1")
+                .animal(bento)
+                .originLocationLabel("Cercadinho 01 · Área Filhotes e Dóceis")
+                .differentiationSnapshot("Bandana azul · Pelagem branca com orelhas caramelo")
+                .build();
+        AdoptionTerm term1 = AdoptionTerm.builder()
+                .id("term-bento")
+                .adoptionRecord(rec1)
+                .protocol("TERMO-2026-0194")
+                .adopterName("Lucas Andrade")
+                .adopterCpf("094.812.346-18")
+                .adopterPhone("(38) 99814-2230")
+                .adopterAddress("Rua São João, 412 · Todos os Santos, Montes Claros/MG")
+                .staffResponsibleName("Marina Costa (Equipe VoluntariadPET)")
+                .acceptedClauses(true)
+                .verificationHash("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+                .healthSummarySnapshot("Castrado(a), Vacina V10 em dia, Leishmaniose negativo e Vermifugado")
+                .build();
+        term1.setComfortAssessment(HomeComfortAssessment.builder()
+                .id("comfort-bento")
+                .adoptionTerm(term1)
+                .housingType("Casa com quintal murado")
+                .escapeSafety("Totalmente telado e portão fechado")
+                .otherAnimals("Possuo outros pets dóceis e vacinados")
+                .environment("Livre dentro de casa e área coberta")
+                .build());
+        rec1.setTerm(term1);
+        adoptionRecordRepo.save(rec1);
+
+        RescuedAnimal nina = animalRepo.findById("pet-nina").orElseGet(() -> animalRepo.save(RescuedAnimal.builder()
+                .id("pet-nina")
+                .name("Nina")
+                .species(AnimalSpecies.GATO)
+                .sex(AnimalSex.FEMEA)
+                .size(AnimalSize.PORTE_PEQUENO)
+                .weight("3,1 kg")
+                .story("Gatinha tricolor adotada com termo digital verificado na feira.")
+                .healthChecklist(List.of("Castrado(a)", "FIV/FeLV negativo", "Vacina V4 em dia", "Vermifugado(a)"))
+                .status(AnimalStatus.ADOTADO)
+                .build()));
+
+        AdoptionRecord rec2 = AdoptionRecord.builder()
+                .id("adopted-2")
+                .animal(nina)
+                .originLocationLabel("Cercadinho 02 · Espaço Felinos")
+                .differentiationSnapshot("Coleira rosa · Pelagem tricolor (branca, laranja e preta)")
+                .build();
+        AdoptionTerm term2 = AdoptionTerm.builder()
+                .id("term-nina")
+                .adoptionRecord(rec2)
+                .protocol("TERMO-2026-0195")
+                .adopterName("Camila Ferreira")
+                .adopterCpf("118.492.736-05")
+                .adopterPhone("(38) 99145-8801")
+                .adopterAddress("Av. Mestra Fininha, 1280 · Apto 402, Morada do Sol, Montes Claros/MG")
+                .staffResponsibleName("Marina Costa (Equipe VoluntariadPET)")
+                .acceptedClauses(true)
+                .verificationHash("8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4")
+                .healthSummarySnapshot("Castrado(a), FIV/FeLV negativo, Vacina V4 em dia e Vermifugado")
+                .build();
+        term2.setComfortAssessment(HomeComfortAssessment.builder()
+                .id("comfort-nina")
+                .adoptionTerm(term2)
+                .housingType("Apartamento telado")
+                .escapeSafety("Totalmente telado e portão fechado")
+                .otherAnimals("Não possuo outros animais")
+                .environment("Livre dentro de casa e área coberta")
+                .build());
+        rec2.setTerm(term2);
+        adoptionRecordRepo.save(rec2);
     }
 
     private void seedFosterHomes() {

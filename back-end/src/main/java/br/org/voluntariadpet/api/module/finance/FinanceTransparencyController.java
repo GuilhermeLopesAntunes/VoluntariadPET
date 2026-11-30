@@ -2,6 +2,7 @@ package br.org.voluntariadpet.api.module.finance;
 
 import br.org.voluntariadpet.api.module.finance.FinanceDtos.*;
 import java.util.List;
+import java.util.Map;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -75,5 +76,10 @@ public class FinanceTransparencyController {
     @PostMapping("/telegram-bot/simulate-ocr")
     public MonthlyReportResponse simularRecebimentoCupomTelegram() {
         return finSvc.simulateTelegramBotOcrExpense();
+    }
+
+    @PostMapping("/telegram-bot/webhook")
+    public Map<String, Object> receberWebhookTelegram(@RequestBody Map<String, Object> update) {
+        return finSvc.processTelegramWebhook(update);
     }
 }
