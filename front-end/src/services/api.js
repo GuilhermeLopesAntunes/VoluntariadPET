@@ -1,12 +1,15 @@
 // Cliente HTTP centralizado para comunicação com a API Spring Boot + MySQL
 
-const DEFAULT_API_BASE_URL =
-  import.meta.env.VITE_API_URL || 'http://localhost:8080'
+const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_URL || ''
 
 async function requestJson(path, options = {}) {
   const url = path.startsWith('http')
     ? path
-    : `${DEFAULT_API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+    : DEFAULT_API_BASE_URL
+      ? `${DEFAULT_API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+      : path.startsWith('/')
+        ? path
+        : `/${path}`
 
   const headers = {
     'Content-Type': 'application/json',
