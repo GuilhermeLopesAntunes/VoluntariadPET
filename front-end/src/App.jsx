@@ -34,6 +34,7 @@ import {
 } from './data/fairQrData'
 import { INITIAL_SPONSORSHIP_QUOTAS } from './data/sponsorshipQuotasData'
 import { MONTHLY_TRANSPARENCY_REPORTS } from './data/transparencyData'
+import { api } from './services/api'
 
 const STORAGE_KEYS = {
   staffProfile: 'voluntariadpet_v1_staffProfile',
@@ -46,6 +47,10 @@ const STORAGE_KEYS = {
   sponsorshipQuotas: 'voluntariadpet_v1_sponsorshipQuotas',
   transparencyReports: 'voluntariadpet_v1_transparencyReports',
 }
+
+const LOCAL_PHOTO_BY_ANIMAL_ID = new Map(
+  INITIAL_RESCUED_ANIMALS.map((a) => [a.id, a.photo]),
+)
 
 function loadFromStorage(key, fallbackValue) {
   if (typeof window === 'undefined') return fallbackValue
@@ -125,6 +130,111 @@ function App() {
   const [sponsorshipReturnView, setSponsorshipReturnView] = useState('home')
 
   const isPopStateNavigation = useRef(false)
+
+  // Hidrata todos os estados a partir do back-end Spring Boot + MySQL ao iniciar
+  useEffect(() => {
+    let isMounted = true
+
+    async function syncFromBackend() {
+      try {
+        const [
+          profileRes,
+          animalsRes,
+          fosterRes,
+          pensRes,
+          adoptionsRes,
+          checkInsRes,
+          sosRes,
+          quotasRes,
+          reportsRes,
+        ] = await Promise.all([
+          api.getStaffProfile().catch(() => null),
+          api.listAnimals().catch(() => null),
+          api.listFosterHomes().catch(() => null),
+          api.listFairPens().catch(() => null),
+          api.listAdoptions().catch(() => null),
+          api.listCheckIns().catch(() => null),
+          api.listSosAlerts().catch(() => null),
+          api.listQuotas().catch(() => null),
+          api.listTransparencyReports().catch(() => null),
+        ])
+
+        if (!isMounted) return
+
+        if (profileRes?.name) {
+          setStaffProfile({
+            id: profileRes.id,
+            name: profileRes.name,
+            roles: profileRes.roles,
+            photo: profileRes.photoUrl ?? null,
+          })
+        }
+
+        if (Array.isArray(animalsRes) && animalsRes.length > 0) {
+          setRescuedAnimals(
+            animalsRes.map((a) => ({
+              ...a,
+              photo: a.photo || LOCAL_PHOTO_BY_ANIMAL_ID.get(a.id) || null,
+            })),
+          )
+        }
+
+        if (Array.isArray(fosterRes) && fosterRes.length > 0) {
+          setFosterHomes(fosterRes)
+        }
+
+        if (Array.isArray(pensRes) && pensRes.length > 0) {
+          setFairPens(
+            pensRes.map((pen) => ({
+              ...pen,
+              animals: (pen.animals ?? []).map((pa) => ({
+                ...pa,
+                photo:
+                  pa.photo ||
+                  LOCAL_PHOTO_BY_ANIMAL_ID.get(pa.animalId || pa.id) ||
+                  null,
+              })),
+            })),
+          )
+        }
+
+        if (Array.isArray(adoptionsRes) && adoptionsRes.length > 0) {
+          setAdoptedPets(
+            adoptionsRes.map((ad) => ({
+              ...ad,
+              photo:
+                ad.photo ||
+                LOCAL_PHOTO_BY_ANIMAL_ID.get(ad.animalId || ad.id) ||
+                null,
+            })),
+          )
+        }
+
+        if (Array.isArray(checkInsRes) && checkInsRes.length > 0) {
+          setRecentChecks(checkInsRes)
+        }
+
+        if (Array.isArray(sosRes)) {
+          setSosAlerts(sosRes)
+        }
+
+        if (Array.isArray(quotasRes) && quotasRes.length > 0) {
+          setSponsorshipQuotas(quotasRes)
+        }
+
+        if (Array.isArray(reportsRes) && reportsRes.length > 0) {
+          setTransparencyReports(reportsRes)
+        }
+      } catch {
+        // Fallback offline para o localStorage/dados locais caso o container não esteja rodando
+      }
+    }
+
+    syncFromBackend()
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
   // Persistência automática no localStorage
   useEffect(() => {
@@ -217,6 +327,10 @@ function App() {
     setAdoptedPets(INITIAL_FAIR_ADOPTED_PETS)
     setSponsorshipQuotas(INITIAL_SPONSORSHIP_QUOTAS)
     setTransparencyReports(MONTHLY_TRANSPARENCY_REPORTS)
+
+    api.resetDemoData().catch(() => {
+      // fallback local concluído
+    })
   }
 
   // Construção unificada dos animais disponíveis para o Catálogo Público e Home
@@ -370,7 +484,27 @@ function App() {
 
   function handleStaffLoginSuccess(sessionData) {
     setStaffSession(sessionData)
+    if (sessionData?.name) {
+      setStaffProfile((prev) => ({
+        ...prev,
+        id: sessionData.staffId || prev.id,
+        name: sessionData.name,
+        roles: sessionData.roles || prev.roles,
+        photo: sessionData.photo ?? prev.photo,
+      }))
+    }
     navigateToView('staff-menu')
+  }
+
+  function handleUpdateStaffProfile(nextProfile) {
+    setStaffProfile(nextProfile)
+    api
+      .updateStaffProfile(nextProfile.id || 'staff-marina', {
+        name: nextProfile.name,
+        roles: nextProfile.roles,
+        photoUrl: nextProfile.photo,
+      })
+      .catch(() => {})
   }
 
   function handleStaffLogout() {
@@ -417,6 +551,25 @@ function App() {
 
   function handleAddPetCheckIn(newCheck) {
     setRecentChecks((prev) => [newCheck, ...prev])
+    api
+      .createCheckIn({
+        petName: newCheck.petName,
+        tutorName: newCheck.tutorName,
+        adoptionDay: newCheck.adoptionDay,
+        statusBadge: newCheck.statusBadge,
+        isAttention: Boolean(newCheck.isAttention),
+        highlights: [],
+        photo: newCheck.photo,
+        note: newCheck.note,
+      })
+      .then((saved) => {
+        if (saved?.id) {
+          setRecentChecks((prev) =>
+            prev.map((c) => (c.id === newCheck.id ? saved : c)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleAddRealSosAlert(newSos) {
@@ -437,6 +590,25 @@ function App() {
       reportedAt: 'Agora mesmo',
     }
     setSosAlerts((prev) => [createdAlert, ...prev])
+
+    api
+      .createSosAlert({
+        petName: newSos.petName,
+        tutorName: newSos.tutorName,
+        phoneDisplay: newSos.phoneDisplay,
+        adoptionDay: newSos.adoptionDay || 3,
+        crisisCategory: 'SOS Pré-Devolução',
+        reason: newSos.reason,
+        triedAutomatedGuidance: true,
+      })
+      .then((saved) => {
+        if (saved?.id) {
+          setSosAlerts((prev) =>
+            prev.map((a) => (a.id === createdAlert.id ? saved : a)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleResolveSosAlert(alertId) {
@@ -454,6 +626,18 @@ function App() {
       }
       setRecentChecks((prev) => [resolvedCheckRecord, ...prev])
     }
+
+    api
+      .resolveSosAlert(alertId)
+      .then(() => {
+        api
+          .listCheckIns()
+          .then((list) => {
+            if (Array.isArray(list)) setRecentChecks(list)
+          })
+          .catch(() => {})
+      })
+      .catch(() => {})
   }
 
   function handleOpenBecomeFoster() {
@@ -462,6 +646,16 @@ function App() {
 
   function handleRegisterFosterHome(newHome) {
     setFosterHomes((prev) => [newHome, ...prev])
+    api
+      .createFosterHome(newHome)
+      .then((saved) => {
+        if (saved?.id) {
+          setFosterHomes((prev) =>
+            prev.map((h) => (h.id === newHome.id ? saved : h)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleOpenSponsorshipQuotas(returnView = 'home') {
@@ -525,10 +719,44 @@ function App() {
         }),
       )
     }
+
+    api
+      .sponsorQuota(quotaId, {
+        name: sponsorRecord.name,
+        phone: sponsorRecord.phone,
+        quantity: sponsorRecord.quantity,
+        frequency: sponsorRecord.frequency,
+      })
+      .then((savedQuota) => {
+        if (savedQuota?.id) {
+          setSponsorshipQuotas((prev) =>
+            prev.map((q) => (q.id === savedQuota.id ? savedQuota : q)),
+          )
+        }
+        api
+          .listTransparencyReports()
+          .then((reps) => {
+            if (Array.isArray(reps) && reps.length > 0) {
+              setTransparencyReports(reps)
+            }
+          })
+          .catch(() => {})
+      })
+      .catch(() => {})
   }
 
   function handleCreateQuota(newQuota) {
     setSponsorshipQuotas((prev) => [newQuota, ...prev])
+    api
+      .createQuota(newQuota)
+      .then((saved) => {
+        if (saved?.id) {
+          setSponsorshipQuotas((prev) =>
+            prev.map((q) => (q.id === newQuota.id ? saved : q)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleOpenRegisterAnimal() {
@@ -537,6 +765,16 @@ function App() {
 
   function handleRegisterRescuedAnimal(newAnimal) {
     setRescuedAnimals((prev) => [newAnimal, ...prev])
+    api
+      .createAnimal(newAnimal)
+      .then((saved) => {
+        if (saved?.id) {
+          setRescuedAnimals((prev) =>
+            prev.map((a) => (a.id === newAnimal.id ? saved : a)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleOpenLaunchExpense() {
@@ -547,7 +785,11 @@ function App() {
     navigateToView('telegram-bot-config')
   }
 
-  function handleAddExpenseToReport(monthId, newExpense) {
+  function handleAddExpenseToReport(
+    monthId,
+    newExpense,
+    isTelegramSimulation = false,
+  ) {
     setTransparencyReports((prev) =>
       prev.map((rep) => {
         if (rep.id !== monthId) return rep
@@ -594,6 +836,34 @@ function App() {
         }
       }),
     )
+
+    const apiPromise = isTelegramSimulation
+      ? api.simulateTelegramOcr()
+      : api.launchExpense({
+          monthId,
+          date: newExpense.date,
+          categoryKey: newExpense.categoryKey,
+          title: newExpense.title,
+          supplier: newExpense.supplier,
+          supplierCnpj: newExpense.supplierCnpj,
+          invoiceCode: newExpense.invoiceCode,
+          destination: newExpense.destination,
+          amount: newExpense.amount,
+          verifiedBy: newExpense.verifiedBy,
+          receiptPhoto: newExpense.receiptPhoto,
+          receiptItems: newExpense.receiptItems,
+          sourceChannel: 'ADMIN_MANUAL',
+        })
+
+    apiPromise
+      .then((updatedReport) => {
+        if (updatedReport?.id) {
+          setTransparencyReports((prev) =>
+            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   // Adoção unificada: remove da baia (se estava na feira), remove do LT (se estava alocado) e adiciona em adoptedPets
@@ -679,6 +949,29 @@ function App() {
       }),
     )
 
+    api
+      .confirmAdoption({
+        animalId: canonicalAnimalId,
+        penId: resolvedPen?.id ?? null,
+        originLocationLabel: penLabel,
+        differentiation: newAdopted.differentiation,
+        adopterName: adopterInfo.adopterName,
+        adopterCpf: adopterInfo.adopterCpf,
+        adopterPhone: adopterInfo.adopterPhone,
+        adopterAddress: adopterInfo.adopterAddress,
+        signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
+        verificationHash: adopterInfo.verificationHash,
+        comfortAnswers: adopterInfo.comfortAnswers ?? null,
+      })
+      .then((savedAdoption) => {
+        if (savedAdoption?.id) {
+          setAdoptedPets((prev) =>
+            prev.map((a) => (a.id === newAdopted.id ? savedAdoption : a)),
+          )
+        }
+      })
+      .catch(() => {})
+
     return protocol
   }
 
@@ -753,7 +1046,7 @@ function App() {
     return (
       <StaffMenuPage
         profile={staffProfile}
-        onUpdateProfile={setStaffProfile}
+        onUpdateProfile={handleUpdateStaffProfile}
         sosAlertsCount={sosAlerts.length}
         onOpenFosterHomes={handleOpenFosterHomes}
         onOpenRegisterAnimal={handleOpenRegisterAnimal}

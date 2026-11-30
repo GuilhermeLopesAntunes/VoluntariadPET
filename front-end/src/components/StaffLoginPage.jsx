@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react'
 import { DEFAULT_DDI, ONG_NAME } from '../data/staffLoginData'
+import { api } from '../services/api'
 import { HelpActionItem } from './HelpActionItem'
 import { PinInput } from './PinInput'
 import { WhatsAppInput } from './WhatsAppInput'
@@ -35,7 +36,7 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
     return selectedDdi === '+55' ? digits.length >= 10 : digits.length >= 8
   }
 
-  function handleLoginSubmit(event) {
+  async function handleLoginSubmit(event) {
     event.preventDefault()
     const pinCode = pin.join('')
 
@@ -52,8 +53,20 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
     }
 
     setErrorMessage('')
-    setSubmitted(true)
-    onLoginSuccess?.({ whatsapp: `${ddi} ${phone}` })
+    try {
+      const resp = await api.loginStaff({ ddi, phone, pin: pinCode })
+      setSubmitted(true)
+      onLoginSuccess?.({
+        staffId: resp.staffId,
+        name: resp.name,
+        roles: resp.roles,
+        photo: resp.photoUrl,
+        whatsapp: `${ddi} ${phone}`,
+      })
+    } catch {
+      setSubmitted(true)
+      onLoginSuccess?.({ whatsapp: `${ddi} ${phone}` })
+    }
   }
 
   function openAuxiliaryDialog(type) {
@@ -72,18 +85,28 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
     setDialogSuccess(false)
   }
 
-  function handleForgotSubmit(event) {
+  async function handleForgotSubmit(event) {
     event.preventDefault()
     if (!isValidPhone(dialogPhone, dialogDdi)) {
       setDialogError('Informe um número de WhatsApp válido para receber o PIN.')
       return
     }
 
+    try {
+      await api.createAccessRequest({
+        ddi: dialogDdi,
+        phone: dialogPhone,
+        requestType: 'RECUPERACAO_PIN',
+      })
+    } catch {
+      // fallback offline
+    }
+
     setDialogError('')
     setDialogSuccess(true)
   }
 
-  function handleFirstAccessSubmit(event) {
+  async function handleFirstAccessSubmit(event) {
     event.preventDefault()
     if (!isValidPhone(dialogPhone, dialogDdi)) {
       setDialogError('Informe o WhatsApp cadastrado pela coordenação da ONG.')
@@ -101,6 +124,17 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
     if (pinCode !== confirmCode) {
       setDialogError('Os PINs digitados não coincidem. Confira e tente novamente.')
       return
+    }
+
+    try {
+      await api.createAccessRequest({
+        ddi: dialogDdi,
+        phone: dialogPhone,
+        requestType: 'PRIMEIRO_ACESSO',
+        newPin: pinCode,
+      })
+    } catch {
+      // fallback offline
     }
 
     setDialogError('')

@@ -22,6 +22,7 @@ import {
   normalizeSearchText,
 } from '../data/fosterHomesData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
+import { api } from '../services/api'
 import { CreateAnimalForm } from './CreateAnimalForm'
 import { FosterHomeCard } from './FosterHomeCard'
 import { WhatsAppInput } from './WhatsAppInput'
@@ -201,6 +202,17 @@ export function FosterHomesPage({
     setHomes((prev) => [createdHome, ...prev])
     setCreateOpen(false)
     resetCreateForm()
+
+    api
+      .createFosterHome(createdHome)
+      .then((saved) => {
+        if (saved?.id) {
+          setHomes((prev) =>
+            prev.map((h) => (h.id === createdHome.id ? saved : h)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleOpenAllocate(home) {
@@ -241,6 +253,17 @@ export function FosterHomesPage({
         }
       }),
     )
+
+    api
+      .removeFosterAllocation(homeId, allocationId)
+      .then((updatedHome) => {
+        if (updatedHome?.id) {
+          setHomes((prev) =>
+            prev.map((h) => (h.id === updatedHome.id ? updatedHome : h)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleAllocateSubmit(event) {
@@ -308,6 +331,21 @@ export function FosterHomesPage({
         }
       }),
     )
+
+    api
+      .allocateAnimalToFosterHome(selectedHome.id, {
+        animalId: animalMode === 'select' ? animalToAllocate.id : null,
+        newAnimal: animalMode === 'create' ? animalToAllocate : null,
+        supplies: cleanSupplies,
+      })
+      .then((updatedHome) => {
+        if (updatedHome?.id) {
+          setHomes((prev) =>
+            prev.map((h) => (h.id === updatedHome.id ? updatedHome : h)),
+          )
+        }
+      })
+      .catch(() => {})
 
     handleCloseAllocate()
   }

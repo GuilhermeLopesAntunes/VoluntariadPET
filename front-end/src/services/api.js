@@ -1,0 +1,187 @@
+// Cliente HTTP centralizado para comunicação com a API Spring Boot + MySQL
+
+const DEFAULT_API_BASE_URL =
+  import.meta.env.VITE_API_URL || 'http://localhost:8080'
+
+async function requestJson(path, options = {}) {
+  const url = path.startsWith('http')
+    ? path
+    : `${DEFAULT_API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    headers,
+  })
+
+  if (!response.ok) {
+    let errorMsg = `Erro HTTP ${response.status}`
+    try {
+      const errBody = await response.json()
+      if (errBody?.error) {
+        errorMsg = errBody.error
+      }
+    } catch {
+      // ignore parse error
+    }
+    throw new Error(errorMsg)
+  }
+
+  if (response.status === 204) {
+    return null
+  }
+
+  return response.json()
+}
+
+export const api = {
+  // Healthcheck
+  checkHealth: () => requestJson('/api/health'),
+
+  // 1. Equipe & Autenticação
+  resetDemoData: () =>
+    requestJson('/api/staff/reset-demo', {
+      method: 'POST',
+    }),
+  loginStaff: (payload) =>
+    requestJson('/api/staff/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createAccessRequest: (payload) =>
+    requestJson('/api/staff/access-requests', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getStaffProfile: () => requestJson('/api/staff/profile'),
+  updateStaffProfile: (id, payload) =>
+    requestJson(`/api/staff/profile/${encodeURIComponent(id || 'staff-marina')}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  // 2. Animais Resgatados
+  listAnimals: () => requestJson('/api/animals'),
+  listAvailableAnimals: () => requestJson('/api/animals/available'),
+  createAnimal: (payload) =>
+    requestJson('/api/animals', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // 3. Lares Temporários
+  listFosterHomes: () => requestJson('/api/foster-homes'),
+  createFosterHome: (payload) =>
+    requestJson('/api/foster-homes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  allocateAnimalToFosterHome: (homeId, payload) =>
+    requestJson(`/api/foster-homes/${encodeURIComponent(homeId)}/allocations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  removeFosterAllocation: (homeId, allocationId) =>
+    requestJson(
+      `/api/foster-homes/${encodeURIComponent(homeId)}/allocations/${encodeURIComponent(allocationId)}`,
+      {
+        method: 'DELETE',
+      },
+    ),
+
+  // 4. Feira de Adoção, Baias QR Code & Termo Digital SHA-256
+  listFairPens: () => requestJson('/api/fair/pens'),
+  getFairPenByNumber: (number) =>
+    requestJson(`/api/fair/pens/by-number/${encodeURIComponent(number)}`),
+  createFairPen: (payload) =>
+    requestJson('/api/fair/pens', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  addAnimalToFairPen: (penId, payload) =>
+    requestJson(`/api/fair/pens/${encodeURIComponent(penId)}/animals`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  removeAnimalFromFairPen: (penId, penAnimalId) =>
+    requestJson(
+      `/api/fair/pens/${encodeURIComponent(penId)}/animals/${encodeURIComponent(penAnimalId)}`,
+      {
+        method: 'DELETE',
+      },
+    ),
+  listAdoptions: () => requestJson('/api/fair/adoptions'),
+  confirmAdoption: (payload) =>
+    requestJson('/api/fair/adoptions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // 5. Pós-Adoção, Check-in & SOS Pré-Devolução
+  listCheckIns: () => requestJson('/api/post-adoption/check-ins'),
+  createCheckIn: (payload) =>
+    requestJson('/api/post-adoption/check-ins', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listSosAlerts: () => requestJson('/api/post-adoption/sos-alerts'),
+  createSosAlert: (payload) =>
+    requestJson('/api/post-adoption/sos-alerts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  resolveSosAlert: (alertId) =>
+    requestJson(
+      `/api/post-adoption/sos-alerts/${encodeURIComponent(alertId)}/resolve`,
+      {
+        method: 'PATCH',
+      },
+    ),
+
+  // 6. Financeiro, Cotas, Transparência & Bot Telegram
+  getPixInfo: () => requestJson('/api/finance/pix-info'),
+  listQuotas: () => requestJson('/api/finance/quotas'),
+  createQuota: (payload) =>
+    requestJson('/api/finance/quotas', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  sponsorQuota: (quotaId, payload) =>
+    requestJson(`/api/finance/quotas/${encodeURIComponent(quotaId)}/sponsor`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listTransparencyReports: () =>
+    requestJson('/api/finance/transparency/reports'),
+  launchExpense: (payload) =>
+    requestJson('/api/finance/transparency/expenses', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getTelegramBotConfig: () => requestJson('/api/finance/telegram-bot'),
+  updateTelegramBotConfig: (payload) =>
+    requestJson('/api/finance/telegram-bot', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  addTelegramSender: (payload) =>
+    requestJson('/api/finance/telegram-bot/senders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  removeTelegramSender: (senderId) =>
+    requestJson(
+      `/api/finance/telegram-bot/senders/${encodeURIComponent(senderId)}`,
+      {
+        method: 'DELETE',
+      },
+    ),
+  simulateTelegramOcr: () =>
+    requestJson('/api/finance/telegram-bot/simulate-ocr', {
+      method: 'POST',
+    }),
+}

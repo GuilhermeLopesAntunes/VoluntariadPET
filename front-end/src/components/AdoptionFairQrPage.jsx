@@ -24,6 +24,7 @@ import {
   INITIAL_RESCUED_ANIMALS,
   createEntityId,
 } from '../data/fosterHomesData'
+import { api } from '../services/api'
 import { FairPenQrTotemModal } from './FairPenQrTotemModal'
 import { FairPenScannedPage } from './FairPenScannedPage'
 
@@ -190,6 +191,24 @@ export function AdoptionFairQrPage({
 
     setPens((prev) => [...prev, newPen])
     setCreatePenOpen(false)
+
+    api
+      .createFairPen({
+        number: cleanNumber,
+        name: cleanName,
+        animals: chosenIds.map((id) => ({
+          animalId: id,
+          differentiation: selectedPenAnimals[id].trim(),
+        })),
+      })
+      .then((savedPen) => {
+        if (savedPen?.id) {
+          setPens((prev) =>
+            prev.map((p) => (p.id === newPen.id ? savedPen : p)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleOpenAddAnimalToPen(pen) {
@@ -249,6 +268,20 @@ export function AdoptionFairQrPage({
       ),
     )
 
+    api
+      .addAnimalToFairPen(targetPen.id, {
+        animalId: base.id,
+        differentiation: cleanDiff,
+      })
+      .then((savedPen) => {
+        if (savedPen?.id) {
+          setPens((prev) =>
+            prev.map((p) => (p.id === savedPen.id ? savedPen : p)),
+          )
+        }
+      })
+      .catch(() => {})
+
     setTargetPenId(null)
   }
 
@@ -263,6 +296,17 @@ export function AdoptionFairQrPage({
           : pen,
       ),
     )
+
+    api
+      .removeAnimalFromFairPen(penId, penAnimalId)
+      .then((savedPen) => {
+        if (savedPen?.id) {
+          setPens((prev) =>
+            prev.map((p) => (p.id === savedPen.id ? savedPen : p)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleQuickMarkAdopted(pen, penAnimal) {
@@ -304,6 +348,29 @@ export function AdoptionFairQrPage({
 
     setAdoptedPets((prev) => [newAdopted, ...prev])
     handleRemoveAnimalFromPen(pen.id, penAnimal.id)
+
+    api
+      .confirmAdoption({
+        animalId: penAnimal.animalId,
+        penId: pen.id,
+        originLocationLabel: formatPenTitle(pen),
+        differentiation: penAnimal.differentiation,
+        adopterName: newAdopted.term.adopterName,
+        adopterCpf: newAdopted.term.adopterCpf,
+        adopterPhone: newAdopted.term.adopterPhone,
+        adopterAddress: newAdopted.term.adopterAddress,
+        signatureDataUrl: null,
+        verificationHash: newAdopted.term.verificationHash,
+        comfortAnswers: newAdopted.term.comfortAnswers,
+      })
+      .then((savedAdoption) => {
+        if (savedAdoption?.id) {
+          setAdoptedPets((prev) =>
+            prev.map((a) => (a.id === newAdopted.id ? savedAdoption : a)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleVisitorAdoptAnimal(pen, penAnimal, adopterInfo) {
@@ -344,6 +411,30 @@ export function AdoptionFairQrPage({
 
     setAdoptedPets((prev) => [newAdopted, ...prev])
     handleRemoveAnimalFromPen(pen.id, penAnimal.id)
+
+    api
+      .confirmAdoption({
+        animalId: penAnimal.animalId,
+        penId: pen.id,
+        originLocationLabel: formatPenTitle(pen),
+        differentiation: penAnimal.differentiation,
+        adopterName: adopterInfo.adopterName,
+        adopterCpf: adopterInfo.adopterCpf,
+        adopterPhone: adopterInfo.adopterPhone,
+        adopterAddress: adopterInfo.adopterAddress,
+        signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
+        verificationHash: adopterInfo.verificationHash,
+        comfortAnswers: adopterInfo.comfortAnswers ?? null,
+      })
+      .then((savedAdoption) => {
+        if (savedAdoption?.id) {
+          setAdoptedPets((prev) =>
+            prev.map((a) => (a.id === newAdopted.id ? savedAdoption : a)),
+          )
+        }
+      })
+      .catch(() => {})
+
     return protocol
   }
 

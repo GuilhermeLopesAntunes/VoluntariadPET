@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   Bot,
@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { formatBrlCurrency } from '../data/transparencyData'
+import { api } from '../services/api'
 
 const INITIAL_AUTHORIZED_SENDERS = [
   {
@@ -67,6 +68,34 @@ export function TelegramBotConfigPage({
 
   const pairingCommand = `/vincular VOLUNTARIAD-2026-FIN`
 
+  useEffect(() => {
+    api
+      .getTelegramBotConfig()
+      .then((cfg) => {
+        if (!cfg) return
+        if (cfg.botUsername) setBotUsername(cfg.botUsername)
+        if (cfg.botToken) setBotToken(cfg.botToken)
+        if (cfg.groupChatId) setGroupChatId(cfg.groupChatId)
+        if (cfg.webhookUrl) setWebhookUrl(cfg.webhookUrl)
+        if (typeof cfg.autoOcrEnabled === 'boolean') {
+          setAutoOcrEnabled(cfg.autoOcrEnabled)
+        }
+        if (typeof cfg.autoPublishTransparency === 'boolean') {
+          setAutoPublishTransparency(cfg.autoPublishTransparency)
+        }
+        if (typeof cfg.requireSefazKeyValidation === 'boolean') {
+          setRequireCnpjMatch(cfg.requireSefazKeyValidation)
+        }
+        if (cfg.defaultCategoryKey) {
+          setDefaultCategoryKey(cfg.defaultCategoryKey)
+        }
+        if (Array.isArray(cfg.authorizedUsers) && cfg.authorizedUsers.length > 0) {
+          setAuthorizedUsers(cfg.authorizedUsers)
+        }
+      })
+      .catch(() => {})
+  }, [])
+
   async function handleCopyCommand() {
     try {
       await navigator.clipboard.writeText(pairingCommand)
@@ -81,6 +110,20 @@ export function TelegramBotConfigPage({
     event.preventDefault()
     setSavedBanner(true)
     setTimeout(() => setSavedBanner(false), 3500)
+
+    api
+      .updateTelegramBotConfig({
+        botUsername,
+        botToken,
+        groupChatId,
+        webhookUrl,
+        autoOcrEnabled,
+        autoPublishTransparency,
+        requireSefazKeyValidation: requireCnpjMatch,
+        defaultCategoryKey,
+        pairingCommandCode: pairingCommand,
+      })
+      .catch(() => {})
   }
 
   function handleTestWebhook() {
@@ -99,22 +142,34 @@ export function TelegramBotConfigPage({
       ? cleanHandle
       : `@${cleanHandle}`
 
-    setAuthorizedUsers((prev) => [
-      ...prev,
-      {
-        id: `tg-user-${Date.now()}`,
-        name: cleanName,
-        telegramUser: formattedHandle,
-        chatId: String(Math.floor(400000000 + Math.random() * 500000000)),
-        role: 'Envio de cupons via bot',
-      },
-    ])
+    const optimisticUser = {
+      id: `tg-user-${Date.now()}`,
+      name: cleanName,
+      telegramUser: formattedHandle,
+      chatId: String(Math.floor(400000000 + Math.random() * 500000000)),
+      role: 'Envio de cupons via bot',
+    }
+
+    setAuthorizedUsers((prev) => [...prev, optimisticUser])
     setNewUserName('')
     setNewTelegramHandle('')
+
+    api
+      .addTelegramSender({
+        name: cleanName,
+        telegramUser: formattedHandle,
+      })
+      .then((cfg) => {
+        if (Array.isArray(cfg?.authorizedUsers)) {
+          setAuthorizedUsers(cfg.authorizedUsers)
+        }
+      })
+      .catch(() => {})
   }
 
   function handleRemoveAuthorizedUser(id) {
     setAuthorizedUsers((prev) => prev.filter((item) => item.id !== id))
+    api.removeTelegramSender(id).catch(() => {})
   }
 
   function handleSimulateTelegramReceipt() {
@@ -143,7 +198,7 @@ export function TelegramBotConfigPage({
       ],
     }
 
-    onSimulateBotExpense?.('2026-11', simulatedExpense)
+    onSimulateBotExpense?.('2026-11', simulatedExpense, true)
     setSimulatedReceiptSent(true)
   }
 
