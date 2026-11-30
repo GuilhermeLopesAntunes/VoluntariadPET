@@ -28,7 +28,7 @@ import {
   createEntityId,
 } from './data/fosterHomesData'
 import { api } from './services/api'
-import { applyBrandColor } from './theme'
+import { applyBrandColor, applySiteFavicon } from './theme'
 
 const LEGACY_STORAGE_KEYS = [
   'voluntariadpet_v1_staffProfile',
@@ -165,6 +165,11 @@ function App() {
       if (brandingRes.primaryColor) {
         applyBrandColor(brandingRes.primaryColor)
       }
+      applySiteFavicon({
+        customLogoUrl: brandingRes.customLogoUrl,
+        iconName: brandingRes.iconName,
+        primaryColor: brandingRes.primaryColor,
+      })
       document.title = brandingRes.ongName
     }
 
@@ -893,6 +898,11 @@ function App() {
     if (nextBranding?.primaryColor) {
       applyBrandColor(nextBranding.primaryColor)
     }
+    applySiteFavicon({
+      customLogoUrl: nextBranding?.customLogoUrl,
+      iconName: nextBranding?.iconName,
+      primaryColor: nextBranding?.primaryColor,
+    })
     if (nextBranding?.ongName) {
       document.title = nextBranding.ongName
     }

@@ -16,7 +16,11 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react'
-import { applyBrandColor, DEFAULT_BRAND_COLOR } from '../theme'
+import {
+  applyBrandColor,
+  applySiteFavicon,
+  DEFAULT_BRAND_COLOR,
+} from '../theme'
 
 export const BRAND_ICON_MAP = {
   paw: PawPrint,
@@ -118,6 +122,11 @@ export function OngBrandingPage({
   function handleColorSelect(nextHex) {
     setPrimaryColor(nextHex)
     applyBrandColor(nextHex)
+    applySiteFavicon({
+      customLogoUrl,
+      iconName,
+      primaryColor: nextHex,
+    })
     setSavedSuccess(false)
   }
 
@@ -128,6 +137,11 @@ export function OngBrandingPage({
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setCustomLogoUrl(reader.result)
+        applySiteFavicon({
+          customLogoUrl: reader.result,
+          iconName,
+          primaryColor,
+        })
         setSavedSuccess(false)
       }
     }
@@ -144,6 +158,11 @@ export function OngBrandingPage({
     setPixKey(DEFAULT_BRANDING_CONFIG.pixKey)
     setCityState(DEFAULT_BRANDING_CONFIG.cityState)
     applyBrandColor(DEFAULT_BRANDING_CONFIG.primaryColor)
+    applySiteFavicon({
+      customLogoUrl: null,
+      iconName: DEFAULT_BRANDING_CONFIG.iconName,
+      primaryColor: DEFAULT_BRANDING_CONFIG.primaryColor,
+    })
 
     onSaveBranding?.(DEFAULT_BRANDING_CONFIG)
     setSavedSuccess(true)
@@ -160,6 +179,11 @@ export function OngBrandingPage({
       heroSubtitle.trim() || DEFAULT_BRANDING_CONFIG.heroSubtitle
 
     applyBrandColor(cleanColor)
+    applySiteFavicon({
+      customLogoUrl,
+      iconName,
+      primaryColor: cleanColor,
+    })
     document.title = cleanName
 
     const nextConfig = {
@@ -354,6 +378,11 @@ export function OngBrandingPage({
                       onClick={() => {
                         setCustomLogoUrl(null)
                         setIconName(opt.id)
+                        applySiteFavicon({
+                          customLogoUrl: null,
+                          iconName: opt.id,
+                          primaryColor,
+                        })
                         setSavedSuccess(false)
                       }}
                       className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border p-2.5 text-xs font-semibold transition-all cursor-pointer ${
@@ -383,7 +412,14 @@ export function OngBrandingPage({
                   {customLogoUrl && (
                     <button
                       type="button"
-                      onClick={() => setCustomLogoUrl(null)}
+                      onClick={() => {
+                        setCustomLogoUrl(null)
+                        applySiteFavicon({
+                          customLogoUrl: null,
+                          iconName,
+                          primaryColor,
+                        })
+                      }}
                       className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
                     >
                       Remover
