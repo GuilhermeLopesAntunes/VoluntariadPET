@@ -9,16 +9,12 @@ import {
   TriangleAlert,
   User,
 } from 'lucide-react'
-import {
-  RECENT_ADOPTION_CHECKS,
-  SOS_ALERTS,
-  buildSupportTutorWhatsAppUrl,
-} from '../data/postAdoptionAlertsData'
+import { buildSupportTutorWhatsAppUrl } from '../data/postAdoptionAlertsData'
 
 export function PostAdoptionAlertsPage({
   onBack,
-  sosAlerts = SOS_ALERTS,
-  recentChecks = RECENT_ADOPTION_CHECKS,
+  sosAlerts = [],
+  recentChecks = [],
   onResolveSosAlert,
 }) {
   return (

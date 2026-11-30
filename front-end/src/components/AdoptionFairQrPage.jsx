@@ -17,13 +17,8 @@ import {
 import {
   ADOPTION_TERM_CLAUSES,
   DIFFERENTIATION_SUGGESTIONS,
-  INITIAL_FAIR_ADOPTED_PETS,
-  INITIAL_FAIR_PENS,
 } from '../data/fairQrData'
-import {
-  INITIAL_RESCUED_ANIMALS,
-  createEntityId,
-} from '../data/fosterHomesData'
+import { createEntityId } from '../data/fosterHomesData'
 import { api } from '../services/api'
 import { FairPenQrTotemModal } from './FairPenQrTotemModal'
 import { FairPenScannedPage } from './FairPenScannedPage'
@@ -37,11 +32,9 @@ export function AdoptionFairQrPage({
   onAdoptedPetsChange,
   baseAnimals: externalBaseAnimals,
 }) {
-  const [internalPens, setInternalPens] = useState(INITIAL_FAIR_PENS)
-  const [internalAdoptedPets, setInternalAdoptedPets] = useState(
-    INITIAL_FAIR_ADOPTED_PETS,
-  )
-  const [internalBaseAnimals] = useState(INITIAL_RESCUED_ANIMALS)
+  const [internalPens, setInternalPens] = useState([])
+  const [internalAdoptedPets, setInternalAdoptedPets] = useState([])
+  const [internalBaseAnimals] = useState([])
 
   const pens = externalPens ?? internalPens
   const setPens = onPensChange ?? setInternalPens

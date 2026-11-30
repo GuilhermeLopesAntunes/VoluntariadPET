@@ -17,45 +17,22 @@ import {
 import { formatBrlCurrency } from '../data/transparencyData'
 import { api } from '../services/api'
 
-const INITIAL_AUTHORIZED_SENDERS = [
-  {
-    id: 'tg-user-1',
-    name: 'Marina Costa (Coordenação Financeira)',
-    telegramUser: '@marinacosta_pet',
-    chatId: '549182301',
-    role: 'Aprovadora e lançadora',
-  },
-  {
-    id: 'tg-user-2',
-    name: 'Dr. Rafael Mendes (Veterinário)',
-    telegramUser: '@dr_rafaelvet',
-    chatId: '618294012',
-    role: 'Envio de notas clínicas',
-  },
-]
-
 export function TelegramBotConfigPage({
   onBack,
   onSimulateBotExpense,
   onOpenAccountability,
 }) {
-  const [botUsername, setBotUsername] = useState('@VoluntariadPET_ContasBot')
-  const [botToken, setBotToken] = useState(
-    '7491028412:AAH9kP3mVx8Lq2wZr7Tn5B1cXy9Qp4LmN0K',
-  )
+  const [botUsername, setBotUsername] = useState('')
+  const [botToken, setBotToken] = useState('')
   const [showToken, setShowToken] = useState(false)
-  const [groupChatId, setGroupChatId] = useState('-1002194857102')
-  const [webhookUrl, setWebhookUrl] = useState(
-    'https://api.voluntariadpet.org.br/webhooks/telegram-nfce',
-  )
+  const [groupChatId, setGroupChatId] = useState('')
+  const [webhookUrl, setWebhookUrl] = useState('')
   const [autoOcrEnabled, setAutoOcrEnabled] = useState(true)
   const [autoPublishTransparency, setAutoPublishTransparency] = useState(true)
   const [requireCnpjMatch, setRequireCnpjMatch] = useState(true)
   const [defaultCategoryKey, setDefaultCategoryKey] = useState('racao')
 
-  const [authorizedUsers, setAuthorizedUsers] = useState(
-    INITIAL_AUTHORIZED_SENDERS,
-  )
+  const [authorizedUsers, setAuthorizedUsers] = useState([])
   const [newUserName, setNewUserName] = useState('')
   const [newTelegramHandle, setNewTelegramHandle] = useState('')
 
@@ -89,7 +66,7 @@ export function TelegramBotConfigPage({
         if (cfg.defaultCategoryKey) {
           setDefaultCategoryKey(cfg.defaultCategoryKey)
         }
-        if (Array.isArray(cfg.authorizedUsers) && cfg.authorizedUsers.length > 0) {
+        if (Array.isArray(cfg.authorizedUsers)) {
           setAuthorizedUsers(cfg.authorizedUsers)
         }
       })

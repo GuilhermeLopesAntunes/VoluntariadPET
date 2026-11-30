@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Header } from './components/Header'
 import { HeroSection } from './components/HeroSection'
 import { HelpSection } from './components/HelpSection'
@@ -20,57 +20,27 @@ import { TelegramBotConfigPage } from './components/TelegramBotConfigPage'
 import { PublicAdoptionCatalogPage } from './components/PublicAdoptionCatalogPage'
 import { INITIAL_STAFF_PROFILE } from './data/staffMenuData'
 import {
-  RECENT_ADOPTION_CHECKS,
-  SOS_ALERTS,
-} from './data/postAdoptionAlertsData'
-import {
-  FOSTER_HOMES,
   INITIAL_RESCUED_ANIMALS,
   createEntityId,
 } from './data/fosterHomesData'
-import {
-  INITIAL_FAIR_ADOPTED_PETS,
-  INITIAL_FAIR_PENS,
-} from './data/fairQrData'
-import { INITIAL_SPONSORSHIP_QUOTAS } from './data/sponsorshipQuotasData'
-import { MONTHLY_TRANSPARENCY_REPORTS } from './data/transparencyData'
 import { api } from './services/api'
 
-const STORAGE_KEYS = {
-  staffProfile: 'voluntariadpet_v1_staffProfile',
-  sosAlerts: 'voluntariadpet_v1_sosAlerts',
-  recentChecks: 'voluntariadpet_v1_recentChecks',
-  fosterHomes: 'voluntariadpet_v1_fosterHomes',
-  rescuedAnimals: 'voluntariadpet_v1_rescuedAnimals',
-  fairPens: 'voluntariadpet_v1_fairPens',
-  adoptedPets: 'voluntariadpet_v1_adoptedPets',
-  sponsorshipQuotas: 'voluntariadpet_v1_sponsorshipQuotas',
-  transparencyReports: 'voluntariadpet_v1_transparencyReports',
-}
+const LEGACY_STORAGE_KEYS = [
+  'voluntariadpet_v1_staffProfile',
+  'voluntariadpet_v1_sosAlerts',
+  'voluntariadpet_v1_recentChecks',
+  'voluntariadpet_v1_fosterHomes',
+  'voluntariadpet_v1_rescuedAnimals',
+  'voluntariadpet_v1_fairPens',
+  'voluntariadpet_v1_adoptedPets',
+  'voluntariadpet_v1_sponsorshipQuotas',
+  'voluntariadpet_v1_transparencyReports',
+]
 
+// Mapa de fotos locais bundladas pelo Vite para os animais semeados pelo DataSeeder do MySQL
 const LOCAL_PHOTO_BY_ANIMAL_ID = new Map(
   INITIAL_RESCUED_ANIMALS.map((a) => [a.id, a.photo]),
 )
-
-function loadFromStorage(key, fallbackValue) {
-  if (typeof window === 'undefined') return fallbackValue
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) return fallbackValue
-    return JSON.parse(raw)
-  } catch {
-    return fallbackValue
-  }
-}
-
-function saveToStorage(key, value) {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // Ignorar falha de quota no localStorage
-  }
-}
 
 function getInitialBaiaFromUrl() {
   if (typeof window === 'undefined') return null
@@ -88,36 +58,15 @@ function App() {
   const [activeTab, setActiveTab] = useState('inicio')
   const [staffSession, setStaffSession] = useState(null)
 
-  const [staffProfile, setStaffProfile] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.staffProfile, INITIAL_STAFF_PROFILE),
-  )
-  const [sosAlerts, setSosAlerts] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.sosAlerts, SOS_ALERTS),
-  )
-  const [recentChecks, setRecentChecks] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.recentChecks, RECENT_ADOPTION_CHECKS),
-  )
-  const [fosterHomes, setFosterHomes] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.fosterHomes, FOSTER_HOMES),
-  )
-  const [rescuedAnimals, setRescuedAnimals] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.rescuedAnimals, INITIAL_RESCUED_ANIMALS),
-  )
-  const [fairPens, setFairPens] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.fairPens, INITIAL_FAIR_PENS),
-  )
-  const [adoptedPets, setAdoptedPets] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.adoptedPets, INITIAL_FAIR_ADOPTED_PETS),
-  )
-  const [sponsorshipQuotas, setSponsorshipQuotas] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.sponsorshipQuotas, INITIAL_SPONSORSHIP_QUOTAS),
-  )
-  const [transparencyReports, setTransparencyReports] = useState(() =>
-    loadFromStorage(
-      STORAGE_KEYS.transparencyReports,
-      MONTHLY_TRANSPARENCY_REPORTS,
-    ),
-  )
+  const [staffProfile, setStaffProfile] = useState(INITIAL_STAFF_PROFILE)
+  const [sosAlerts, setSosAlerts] = useState([])
+  const [recentChecks, setRecentChecks] = useState([])
+  const [fosterHomes, setFosterHomes] = useState([])
+  const [rescuedAnimals, setRescuedAnimals] = useState([])
+  const [fairPens, setFairPens] = useState([])
+  const [adoptedPets, setAdoptedPets] = useState([])
+  const [sponsorshipQuotas, setSponsorshipQuotas] = useState([])
+  const [transparencyReports, setTransparencyReports] = useState([])
 
   const [publicScannedPenNumber, setPublicScannedPenNumber] = useState(
     initialBaiaNumber,
@@ -131,147 +80,119 @@ function App() {
 
   const isPopStateNavigation = useRef(false)
 
-  // Hidrata todos os estados a partir do back-end Spring Boot + MySQL ao iniciar
-  useEffect(() => {
-    let isMounted = true
+  const syncFromBackend = useCallback(async () => {
+    const [
+      profileRes,
+      animalsRes,
+      fosterRes,
+      pensRes,
+      adoptionsRes,
+      checkInsRes,
+      sosRes,
+      quotasRes,
+      reportsRes,
+    ] = await Promise.all([
+      api.getStaffProfile().catch(() => null),
+      api.listAnimals().catch(() => []),
+      api.listFosterHomes().catch(() => []),
+      api.listFairPens().catch(() => []),
+      api.listAdoptions().catch(() => []),
+      api.listCheckIns().catch(() => []),
+      api.listSosAlerts().catch(() => []),
+      api.listQuotas().catch(() => []),
+      api.listTransparencyReports().catch(() => []),
+    ])
 
-    async function syncFromBackend() {
-      try {
-        const [
-          profileRes,
-          animalsRes,
-          fosterRes,
-          pensRes,
-          adoptionsRes,
-          checkInsRes,
-          sosRes,
-          quotasRes,
-          reportsRes,
-        ] = await Promise.all([
-          api.getStaffProfile().catch(() => null),
-          api.listAnimals().catch(() => null),
-          api.listFosterHomes().catch(() => null),
-          api.listFairPens().catch(() => null),
-          api.listAdoptions().catch(() => null),
-          api.listCheckIns().catch(() => null),
-          api.listSosAlerts().catch(() => null),
-          api.listQuotas().catch(() => null),
-          api.listTransparencyReports().catch(() => null),
-        ])
-
-        if (!isMounted) return
-
-        if (profileRes?.name) {
-          setStaffProfile({
-            id: profileRes.id,
-            name: profileRes.name,
-            roles: profileRes.roles,
-            photo: profileRes.photoUrl ?? null,
-          })
-        }
-
-        if (Array.isArray(animalsRes) && animalsRes.length > 0) {
-          setRescuedAnimals(
-            animalsRes.map((a) => ({
-              ...a,
-              photo: a.photo || LOCAL_PHOTO_BY_ANIMAL_ID.get(a.id) || null,
-            })),
-          )
-        }
-
-        if (Array.isArray(fosterRes) && fosterRes.length > 0) {
-          setFosterHomes(fosterRes)
-        }
-
-        if (Array.isArray(pensRes) && pensRes.length > 0) {
-          setFairPens(
-            pensRes.map((pen) => ({
-              ...pen,
-              animals: (pen.animals ?? []).map((pa) => ({
-                ...pa,
-                photo:
-                  pa.photo ||
-                  LOCAL_PHOTO_BY_ANIMAL_ID.get(pa.animalId || pa.id) ||
-                  null,
-              })),
-            })),
-          )
-        }
-
-        if (Array.isArray(adoptionsRes) && adoptionsRes.length > 0) {
-          setAdoptedPets(
-            adoptionsRes.map((ad) => ({
-              ...ad,
-              photo:
-                ad.photo ||
-                LOCAL_PHOTO_BY_ANIMAL_ID.get(ad.animalId || ad.id) ||
-                null,
-            })),
-          )
-        }
-
-        if (Array.isArray(checkInsRes) && checkInsRes.length > 0) {
-          setRecentChecks(checkInsRes)
-        }
-
-        if (Array.isArray(sosRes)) {
-          setSosAlerts(sosRes)
-        }
-
-        if (Array.isArray(quotasRes) && quotasRes.length > 0) {
-          setSponsorshipQuotas(quotasRes)
-        }
-
-        if (Array.isArray(reportsRes) && reportsRes.length > 0) {
-          setTransparencyReports(reportsRes)
-        }
-      } catch {
-        // Fallback offline para o localStorage/dados locais caso o container não esteja rodando
-      }
+    if (profileRes?.name) {
+      setStaffProfile({
+        id: profileRes.id,
+        name: profileRes.name,
+        roles: profileRes.roles,
+        photo: profileRes.photoUrl ?? null,
+      })
     }
 
-    syncFromBackend()
-    return () => {
-      isMounted = false
+    if (Array.isArray(animalsRes)) {
+      setRescuedAnimals(
+        animalsRes.map((a) => ({
+          ...a,
+          photo: a.photo || LOCAL_PHOTO_BY_ANIMAL_ID.get(a.id) || null,
+        })),
+      )
+    }
+
+    if (Array.isArray(fosterRes)) {
+      setFosterHomes(
+        fosterRes.map((home) => ({
+          ...home,
+          allocatedAnimals: (home.allocatedAnimals ?? []).map((alloc) => ({
+            ...alloc,
+            photo:
+              alloc.photo ||
+              LOCAL_PHOTO_BY_ANIMAL_ID.get(alloc.animalId || alloc.id) ||
+              null,
+          })),
+        })),
+      )
+    }
+
+    if (Array.isArray(pensRes)) {
+      setFairPens(
+        pensRes.map((pen) => ({
+          ...pen,
+          animals: (pen.animals ?? []).map((pa) => ({
+            ...pa,
+            photo:
+              pa.photo ||
+              LOCAL_PHOTO_BY_ANIMAL_ID.get(pa.animalId || pa.id) ||
+              null,
+          })),
+        })),
+      )
+    }
+
+    if (Array.isArray(adoptionsRes)) {
+      setAdoptedPets(
+        adoptionsRes.map((ad) => ({
+          ...ad,
+          photo:
+            ad.photo ||
+            LOCAL_PHOTO_BY_ANIMAL_ID.get(ad.animalId || ad.id) ||
+            null,
+        })),
+      )
+    }
+
+    if (Array.isArray(checkInsRes)) {
+      setRecentChecks(checkInsRes)
+    }
+
+    if (Array.isArray(sosRes)) {
+      setSosAlerts(sosRes)
+    }
+
+    if (Array.isArray(quotasRes)) {
+      setSponsorshipQuotas(quotasRes)
+    }
+
+    if (Array.isArray(reportsRes)) {
+      setTransparencyReports(reportsRes)
     }
   }, [])
 
-  // Persistência automática no localStorage
+  // Limpa qualquer cache antigo de localStorage e busca 100% dos dados do MySQL via API
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.staffProfile, staffProfile)
-  }, [staffProfile])
-
-  useEffect(() => {
-    saveToStorage(STORAGE_KEYS.sosAlerts, sosAlerts)
-  }, [sosAlerts])
-
-  useEffect(() => {
-    saveToStorage(STORAGE_KEYS.recentChecks, recentChecks)
-  }, [recentChecks])
-
-  useEffect(() => {
-    saveToStorage(STORAGE_KEYS.fosterHomes, fosterHomes)
-  }, [fosterHomes])
-
-  useEffect(() => {
-    saveToStorage(STORAGE_KEYS.rescuedAnimals, rescuedAnimals)
-  }, [rescuedAnimals])
-
-  useEffect(() => {
-    saveToStorage(STORAGE_KEYS.fairPens, fairPens)
-  }, [fairPens])
-
-  useEffect(() => {
-    saveToStorage(STORAGE_KEYS.adoptedPets, adoptedPets)
-  }, [adoptedPets])
-
-  useEffect(() => {
-    saveToStorage(STORAGE_KEYS.sponsorshipQuotas, sponsorshipQuotas)
-  }, [sponsorshipQuotas])
-
-  useEffect(() => {
-    saveToStorage(STORAGE_KEYS.transparencyReports, transparencyReports)
-  }, [transparencyReports])
+    if (typeof window !== 'undefined') {
+      LEGACY_STORAGE_KEYS.forEach((key) => {
+        try {
+          window.localStorage.removeItem(key)
+        } catch {
+          // ignore
+        }
+      })
+    }
+    syncFromBackend()
+  }, [syncFromBackend])
 
   // Integração com o botão Voltar do celular / navegador (History API)
   useEffect(() => {
@@ -310,7 +231,7 @@ function App() {
 
   function handleResetDemoData() {
     if (typeof window !== 'undefined') {
-      Object.values(STORAGE_KEYS).forEach((key) => {
+      LEGACY_STORAGE_KEYS.forEach((key) => {
         try {
           window.localStorage.removeItem(key)
         } catch {
@@ -318,19 +239,11 @@ function App() {
         }
       })
     }
-    setStaffProfile(INITIAL_STAFF_PROFILE)
-    setSosAlerts(SOS_ALERTS)
-    setRecentChecks(RECENT_ADOPTION_CHECKS)
-    setFosterHomes(FOSTER_HOMES)
-    setRescuedAnimals(INITIAL_RESCUED_ANIMALS)
-    setFairPens(INITIAL_FAIR_PENS)
-    setAdoptedPets(INITIAL_FAIR_ADOPTED_PETS)
-    setSponsorshipQuotas(INITIAL_SPONSORSHIP_QUOTAS)
-    setTransparencyReports(MONTHLY_TRANSPARENCY_REPORTS)
 
-    api.resetDemoData().catch(() => {
-      // fallback local concluído
-    })
+    api
+      .resetDemoData()
+      .then(() => syncFromBackend())
+      .catch(() => {})
   }
 
   // Construção unificada dos animais disponíveis para o Catálogo Público e Home

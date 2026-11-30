@@ -16,7 +16,6 @@ import {
   X,
 } from 'lucide-react'
 import {
-  MONTHLY_TRANSPARENCY_REPORTS,
   ONG_PIX_BENEFICIARY,
   ONG_PIX_CNPJ,
   formatBrlCurrency,
@@ -29,12 +28,32 @@ const EXPENSE_FILTERS = [
   { id: 'veterinario', label: 'Clínica e castração' },
 ]
 
+const EMPTY_REPORT = {
+  id: '2026-11',
+  shortLabel: 'Nov/2026',
+  monthLabel: 'Carregando prestação de contas...',
+  updatedAt: 'Sincronizando com o banco de dados MySQL',
+  auditStatus: 'Auditado',
+  summary: {
+    previousBalance: 0,
+    totalIncome: 0,
+    totalExpenses: 0,
+    currentBalance: 0,
+    donorsCount: 0,
+    animalsHelpedCount: 0,
+    bankFeesTotal: 0,
+  },
+  allocationBreakdown: [],
+  expenses: [],
+  recentIncomes: [],
+}
+
 export function MonthlyAccountabilityPage({
   onBack,
-  reports = MONTHLY_TRANSPARENCY_REPORTS,
+  reports = [],
 }) {
   const [selectedMonthId, setSelectedMonthId] = useState(
-    reports[0]?.id ?? MONTHLY_TRANSPARENCY_REPORTS[0].id,
+    reports[0]?.id ?? '2026-11',
   )
   const [activeCategory, setActiveCategory] = useState('todos')
   const [selectedReceipt, setSelectedReceipt] = useState(null)
@@ -43,7 +62,7 @@ export function MonthlyAccountabilityPage({
   const report =
     reports.find((item) => item.id === selectedMonthId) ??
     reports[0] ??
-    MONTHLY_TRANSPARENCY_REPORTS[0]
+    EMPTY_REPORT
 
   const filteredExpenses =
     activeCategory === 'todos'

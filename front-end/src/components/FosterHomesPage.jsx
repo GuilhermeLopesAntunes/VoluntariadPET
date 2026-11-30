@@ -13,10 +13,8 @@ import {
 } from 'lucide-react'
 import {
   FOSTER_FILTERS,
-  FOSTER_HOMES,
   FOSTER_TAG_OPTIONS,
   INITIAL_ANIMAL_FORM,
-  INITIAL_RESCUED_ANIMALS,
   SUPPLY_SUGGESTIONS,
   createEntityId,
   normalizeSearchText,
@@ -34,10 +32,8 @@ export function FosterHomesPage({
   animals: externalAnimals,
   onAnimalsChange,
 }) {
-  const [internalHomes, setInternalHomes] = useState(FOSTER_HOMES)
-  const [internalAnimals, setInternalAnimals] = useState(
-    INITIAL_RESCUED_ANIMALS,
-  )
+  const [internalHomes, setInternalHomes] = useState([])
+  const [internalAnimals, setInternalAnimals] = useState([])
   const homes = externalHomes ?? internalHomes
   const setHomes = onHomesChange ?? setInternalHomes
   const animals = externalAnimals ?? internalAnimals
@@ -59,9 +55,7 @@ export function FosterHomesPage({
   // Estado do modal "Alocar animal no LT" (abre ao clicar em cima do LT)
   const [selectedHomeId, setSelectedHomeId] = useState(null)
   const [animalMode, setAnimalMode] = useState('select') // 'select' | 'create'
-  const [selectedAnimalId, setSelectedAnimalId] = useState(
-    INITIAL_RESCUED_ANIMALS[0]?.id ?? '',
-  )
+  const [selectedAnimalId, setSelectedAnimalId] = useState('')
   const [newAnimalForm, setNewAnimalForm] = useState(INITIAL_ANIMAL_FORM)
   const [suppliesDescription, setSuppliesDescription] = useState('')
   const [allocateError, setAllocateError] = useState('')
