@@ -41,8 +41,9 @@ export function FosterHomesPage({
   const [searchQuery, setSearchQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState('todos')
 
-  // Estado do modal "Cadastrar novo LT"
+  // Estado do modal "Cadastrar novo LT" ou "Editar LT"
   const [createOpen, setCreateOpen] = useState(false)
+  const [editingHomeId, setEditingHomeId] = useState(null)
   const [newName, setNewName] = useState('')
   const [newNeighborhood, setNewNeighborhood] = useState('')
   const [newCapacity, setNewCapacity] = useState('3')
@@ -117,6 +118,7 @@ export function FosterHomesPage({
   }
 
   function resetCreateForm() {
+    setEditingHomeId(null)
     setNewName('')
     setNewNeighborhood('')
     setNewCapacity('3')
@@ -130,6 +132,26 @@ export function FosterHomesPage({
   function handleOpenCreate() {
     resetCreateForm()
     setCreateOpen(true)
+  }
+
+  function handleOpenEditHome(home) {
+    setEditingHomeId(home.id)
+    setNewName(home.name ?? '')
+    setNewNeighborhood(home.neighborhood ?? '')
+    setNewCapacity(String(home.capacity ?? 3))
+    setNewOccupied(String(home.occupied ?? 0))
+    setNewDdi(DEFAULT_DDI)
+    setNewPhone(home.phoneDisplay ?? '')
+    setSelectedTags(
+      Array.isArray(home.tags) ? home.tags.map((t) => t.label) : [],
+    )
+    setFormError('')
+    setCreateOpen(true)
+  }
+
+  function handleDeleteHome(home) {
+    setHomes((prev) => prev.filter((item) => item.id !== home.id))
+    api.deleteFosterHome(home.id).catch(() => {})
   }
 
   function toggleTag(tagLabel) {
@@ -179,6 +201,40 @@ export function FosterHomesPage({
     const tags = FOSTER_TAG_OPTIONS.filter((option) =>
       selectedTags.includes(option.label),
     )
+
+    if (editingHomeId) {
+      const updatedHomePayload = {
+        id: editingHomeId,
+        name: cleanName,
+        neighborhood: cleanNeighborhood,
+        occupied: occupiedNum,
+        capacity: capacityNum,
+        isSpecial: tags.some((tag) => tag.special),
+        tags,
+        phoneDisplay: newDdi === '+55' ? newPhone : `${newDdi} ${newPhone}`,
+        whatsappNumber: `${ddiDigits}${phoneDigits}`,
+      }
+
+      setHomes((prev) =>
+        prev.map((h) =>
+          h.id === editingHomeId ? { ...h, ...updatedHomePayload } : h,
+        ),
+      )
+      setCreateOpen(false)
+      resetCreateForm()
+
+      api
+        .updateFosterHome(editingHomeId, updatedHomePayload)
+        .then((saved) => {
+          if (saved?.id) {
+            setHomes((prev) =>
+              prev.map((h) => (h.id === saved.id ? saved : h)),
+            )
+          }
+        })
+        .catch(() => {})
+      return
+    }
 
     const createdHome = {
       id: createEntityId('lar'),
@@ -450,6 +506,8 @@ export function FosterHomesPage({
                   key={home.id}
                   home={home}
                   onSelect={handleOpenAllocate}
+                  onEdit={handleOpenEditHome}
+                  onDelete={handleDeleteHome}
                 />
               ))
             ) : (
@@ -851,10 +909,12 @@ export function FosterHomesPage({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <Dialog.Title className="text-lg font-bold text-stone-900">
-                  Cadastrar novo LT
+                  {editingHomeId ? 'Editar lar temporário' : 'Cadastrar novo LT'}
                 </Dialog.Title>
                 <Dialog.Description className="mt-1 text-sm text-stone-600">
-                  Adicione um novo lar temporário ao banco da equipe.
+                  {editingHomeId
+                    ? 'Atualize os dados, capacidade e perfil deste lar temporário.'
+                    : 'Adicione um novo lar temporário ao banco da equipe.'}
                 </Dialog.Description>
               </div>
 

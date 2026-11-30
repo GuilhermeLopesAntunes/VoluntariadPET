@@ -7,6 +7,7 @@ import {
   FileCheck,
   HeartHandshake,
   PawPrint,
+  Pencil,
   Plus,
   QrCode,
   ShieldCheck,
@@ -70,6 +71,99 @@ export function AdoptionFairQrPage({
 
   // Modal: Visualizar Termo de Adoção Assinado
   const [selectedAdoptedPet, setSelectedAdoptedPet] = useState(null)
+
+  // Modal: Editar cercadinho / baia
+  const [editingPen, setEditingPen] = useState(null)
+  const [editPenNumber, setEditPenNumber] = useState('')
+  const [editPenName, setEditPenName] = useState('')
+  const [editPenError, setEditPenError] = useState('')
+
+  // Modal: Editar diferenciação de animal no cercadinho
+  const [editingPenAnimalCtx, setEditingPenAnimalCtx] = useState(null)
+  const [editAnimalDiff, setEditAnimalDiff] = useState('')
+
+  function handleOpenEditPen(pen) {
+    setEditingPen(pen)
+    setEditPenNumber(pen.number ?? '')
+    setEditPenName(pen.name ?? '')
+    setEditPenError('')
+  }
+
+  function handleEditPenSubmit(event) {
+    event.preventDefault()
+    if (!editingPen) return
+    const cleanNum = editPenNumber.trim()
+    const cleanName = editPenName.trim()
+    if (!cleanNum) {
+      setEditPenError('Informe o número do cercadinho ou baia.')
+      return
+    }
+    setPens((prev) =>
+      prev.map((p) =>
+        p.id === editingPen.id
+          ? {
+              ...p,
+              number: cleanNum,
+              name: cleanName,
+              qrCodeUrl: `/?baia=${cleanNum}`,
+            }
+          : p,
+      ),
+    )
+    setEditingPen(null)
+
+    api
+      .updateFairPen(editingPen.id, { number: cleanNum, name: cleanName })
+      .then((saved) => {
+        if (saved?.id) {
+          setPens((prev) =>
+            prev.map((p) =>
+              p.id === saved.id ? { ...p, ...saved, animals: p.animals } : p,
+            ),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+
+  function handleDeletePen(penId) {
+    setPens((prev) => prev.filter((p) => p.id !== penId))
+    api.deleteFairPen(penId).catch(() => {})
+  }
+
+  function handleOpenEditPenAnimal(pen, animal) {
+    setEditingPenAnimalCtx({ penId: pen.id, animal })
+    setEditAnimalDiff(animal.differentiation ?? '')
+  }
+
+  function handleEditPenAnimalSubmit(event) {
+    event.preventDefault()
+    if (!editingPenAnimalCtx) return
+    const { penId, animal } = editingPenAnimalCtx
+    const cleanDiff = editAnimalDiff.trim()
+    if (!cleanDiff) return
+
+    setPens((prev) =>
+      prev.map((p) =>
+        p.id === penId
+          ? {
+              ...p,
+              animals: p.animals.map((a) =>
+                a.id === animal.id ? { ...a, differentiation: cleanDiff } : a,
+              ),
+            }
+          : p,
+      ),
+    )
+    setEditingPenAnimalCtx(null)
+
+    api
+      .updateFairPenAnimal(penId, animal.id, {
+        animalId: animal.animalId || animal.id,
+        differentiation: cleanDiff,
+      })
+      .catch(() => {})
+  }
 
   const targetPen = pens.find((pen) => pen.id === targetPenId) ?? null
   const scannedPen = pens.find((pen) => pen.id === scannedPenId) ?? null
@@ -538,6 +632,24 @@ export function AdoptionFairQrPage({
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
+                        onClick={() => handleOpenEditPen(pen)}
+                        aria-label={`Editar Cercadinho #${pen.number}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-600 shadow-2xs transition-colors hover:bg-stone-100 hover:text-brand cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePen(pen.id)}
+                        aria-label={`Excluir Cercadinho #${pen.number}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 shadow-2xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => {
                           setScannedPenId(pen.id)
                           window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -613,6 +725,19 @@ export function AdoptionFairQrPage({
                                   aria-hidden="true"
                                 />
                                 <span>Adotado</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenEditPenAnimal(pen, animal)
+                                }
+                                aria-label={`Editar diferenciação de ${animal.name}`}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-200/70 hover:text-brand cursor-pointer"
+                              >
+                                <Pencil
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
                               </button>
                               <button
                                 type="button"
@@ -1355,6 +1480,182 @@ export function AdoptionFairQrPage({
                 </div>
               </>
             )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Modal: Editar Cercadinho / Baia */}
+      <Dialog.Root
+        open={Boolean(editingPen)}
+        onOpenChange={(open) => {
+          if (!open) setEditingPen(null)
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <Dialog.Title className="text-lg font-bold text-stone-900">
+                  Editar cercadinho / baia
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-xs text-stone-500">
+                  Altere o número ou o nome desta baia.
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+
+            <form
+              onSubmit={handleEditPenSubmit}
+              className="mt-4 space-y-3.5"
+              noValidate
+            >
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-1 space-y-1.5">
+                  <label
+                    htmlFor="edit-pen-number"
+                    className="block text-xs font-semibold text-stone-700"
+                  >
+                    Número
+                  </label>
+                  <input
+                    id="edit-pen-number"
+                    type="text"
+                    required
+                    value={editPenNumber}
+                    onChange={(e) => {
+                      setEditPenNumber(e.target.value)
+                      setEditPenError('')
+                    }}
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-stone-900 tabular-nums focus:border-brand focus:outline-none"
+                  />
+                </div>
+                <div className="col-span-2 space-y-1.5">
+                  <label
+                    htmlFor="edit-pen-name"
+                    className="block text-xs font-semibold text-stone-700"
+                  >
+                    Nome da baia
+                  </label>
+                  <input
+                    id="edit-pen-name"
+                    type="text"
+                    value={editPenName}
+                    onChange={(e) => setEditPenName(e.target.value)}
+                    placeholder="Ex: Área Filhotes"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {editPenError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {editPenError}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Modal: Editar diferenciação de animal no cercadinho */}
+      <Dialog.Root
+        open={Boolean(editingPenAnimalCtx)}
+        onOpenChange={(open) => {
+          if (!open) setEditingPenAnimalCtx(null)
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <Dialog.Title className="text-lg font-bold text-stone-900">
+                  Editar diferenciação
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-xs text-stone-500">
+                  Como identificar {editingPenAnimalCtx?.animal?.name} na baia
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+
+            <form
+              onSubmit={handleEditPenAnimalSubmit}
+              className="mt-4 space-y-3.5"
+              noValidate
+            >
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="edit-animal-diff"
+                  className="block text-xs font-semibold text-stone-700"
+                >
+                  Característica visual (coleira, bandana, pelagem)
+                </label>
+                <input
+                  id="edit-animal-diff"
+                  type="text"
+                  required
+                  value={editAnimalDiff}
+                  onChange={(e) => setEditAnimalDiff(e.target.value)}
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-brand focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

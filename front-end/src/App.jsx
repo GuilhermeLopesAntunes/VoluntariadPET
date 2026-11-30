@@ -690,6 +690,81 @@ function App() {
       .catch(() => {})
   }
 
+  function handleUpdateRescuedAnimal(animalId, updatedAnimal) {
+    setRescuedAnimals((prev) =>
+      prev.map((a) => (a.id === animalId ? { ...a, ...updatedAnimal } : a)),
+    )
+    setFairPens((prev) =>
+      prev.map((pen) => ({
+        ...pen,
+        animals: pen.animals.map((pa) =>
+          pa.animalId === animalId || pa.id === animalId
+            ? {
+                ...pa,
+                name: updatedAnimal.name,
+                species: updatedAnimal.species,
+                sex: updatedAnimal.sex,
+                size: updatedAnimal.size,
+                weight: updatedAnimal.weight,
+                photo: updatedAnimal.photo,
+                story: updatedAnimal.story,
+                healthChecklist: updatedAnimal.healthChecklist,
+              }
+            : pa,
+        ),
+      })),
+    )
+    api
+      .updateAnimal(animalId, updatedAnimal)
+      .then((saved) => {
+        if (saved?.id) {
+          setRescuedAnimals((prev) =>
+            prev.map((a) =>
+              a.id === saved.id
+                ? {
+                    ...saved,
+                    photo:
+                      saved.photo ||
+                      LOCAL_PHOTO_BY_ANIMAL_ID.get(saved.id) ||
+                      null,
+                  }
+                : a,
+            ),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+
+  function handleDeleteRescuedAnimal(animalId) {
+    setRescuedAnimals((prev) => prev.filter((a) => a.id !== animalId))
+    setFairPens((prev) =>
+      prev.map((pen) => ({
+        ...pen,
+        animals: pen.animals.filter(
+          (pa) => pa.animalId !== animalId && pa.id !== animalId,
+        ),
+      })),
+    )
+    setFosterHomes((prev) =>
+      prev.map((home) => {
+        const currentAlloc = home.allocatedAnimals ?? []
+        const hasPet = currentAlloc.some(
+          (item) => item.animalId === animalId || item.id === animalId,
+        )
+        if (!hasPet) return home
+        return {
+          ...home,
+          occupied: Math.max(0, home.occupied - 1),
+          allocatedAnimals: currentAlloc.filter(
+            (item) => item.animalId !== animalId && item.id !== animalId,
+          ),
+        }
+      }),
+    )
+    api.deleteAnimal(animalId).catch(() => {})
+  }
+
   function handleOpenLaunchExpense() {
     navigateToView('launch-expense')
   }
@@ -984,6 +1059,8 @@ function App() {
         onBack={handleBackToStaffMenu}
         animals={rescuedAnimals}
         onRegisterAnimal={handleRegisterRescuedAnimal}
+        onUpdateAnimal={handleUpdateRescuedAnimal}
+        onDeleteAnimal={handleDeleteRescuedAnimal}
         onOpenFosterHomes={handleOpenFosterHomes}
         onOpenFairQr={handleOpenFairQr}
       />

@@ -12,11 +12,13 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/fair")
@@ -38,6 +40,29 @@ public class FairAdoptionController {
     @PostMapping("/pens")
     public ResponseEntity<FairPenResponse> createFairPen(@RequestBody CreateFairPenRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(fairAdoptionService.createFairPen(req));
+    }
+
+    @PutMapping("/pens/{penId}")
+    public ResponseEntity<FairPenResponse> updateFairPen(
+            @PathVariable String penId,
+            @RequestBody CreateFairPenRequest req
+    ) {
+        return ResponseEntity.ok(fairAdoptionService.updateFairPen(penId, req));
+    }
+
+    @DeleteMapping("/pens/{penId}")
+    public ResponseEntity<Map<String, String>> deleteFairPen(@PathVariable String penId) {
+        fairAdoptionService.deleteFairPen(penId);
+        return ResponseEntity.ok(Map.of("deletedId", penId, "status", "DELETED"));
+    }
+
+    @PutMapping("/pens/{penId}/animals/{penAnimalId}")
+    public ResponseEntity<FairPenResponse> updatePenAnimalDifferentiation(
+            @PathVariable String penId,
+            @PathVariable String penAnimalId,
+            @RequestBody AddPenAnimalRequest req
+    ) {
+        return ResponseEntity.ok(fairAdoptionService.updatePenAnimalDifferentiation(penId, penAnimalId, req));
     }
 
     @PostMapping("/pens/{penId}/animals")

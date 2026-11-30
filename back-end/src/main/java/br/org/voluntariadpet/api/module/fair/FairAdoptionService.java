@@ -212,6 +212,57 @@ public class FairAdoptionService {
         return toFairPenResponse(saved);
     }
 
+    @Transactional
+    public FairPenResponse updateFairPen(String penId, CreateFairPenRequest req) {
+        FairPen pen = fairPenRepository.findById(penId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Cercadinho não encontrado: " + penId
+                ));
+
+        if (req.number() != null && !req.number().isBlank()) {
+            String cleanNumber = req.number().trim();
+            pen.setNumber(cleanNumber);
+            pen.setQrCodeUrl("/?baia=" + cleanNumber);
+        }
+        if (req.name() != null) {
+            pen.setName(req.name().trim());
+        }
+
+        FairPen saved = fairPenRepository.save(pen);
+        return toFairPenResponse(saved);
+    }
+
+    @Transactional
+    public void deleteFairPen(String penId) {
+        FairPen pen = fairPenRepository.findById(penId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Cercadinho não encontrado: " + penId
+                ));
+        fairPenRepository.delete(pen);
+    }
+
+    @Transactional
+    public FairPenResponse updatePenAnimalDifferentiation(String penId, String penAnimalId, AddPenAnimalRequest req) {
+        FairPen pen = fairPenRepository.findById(penId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Cercadinho não encontrado: " + penId
+                ));
+        if (pen.getAnimals() != null) {
+            for (FairPenAnimal pa : pen.getAnimals()) {
+                if (penAnimalId.equals(pa.getId()) || (pa.getAnimal() != null && penAnimalId.equals(pa.getAnimal().getId()))) {
+                    if (req.differentiation() != null) {
+                        pa.setDifferentiation(req.differentiation().trim());
+                    }
+                }
+            }
+        }
+        FairPen saved = fairPenRepository.save(pen);
+        return toFairPenResponse(saved);
+    }
+
     @Transactional(readOnly = true)
     public List<AdoptedPetResponse> listAdoptedPets() {
         return adoptionRecordRepository.findAll()

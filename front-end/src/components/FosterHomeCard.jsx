@@ -5,11 +5,13 @@ import {
   MessageCircle,
   Package,
   PawPrint,
+  Pencil,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react'
 import { buildWhatsAppUrl } from '../data/fosterHomesData'
 
-export function FosterHomeCard({ home, onSelect }) {
+export function FosterHomeCard({ home, onSelect, onEdit, onDelete }) {
   const freeSlots = Math.max(0, home.capacity - home.occupied)
   const occupancyPercent =
     home.capacity > 0
@@ -62,15 +64,43 @@ export function FosterHomeCard({ home, onSelect }) {
           </p>
         </div>
 
-        <span
-          className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold tabular-nums ${
-            freeSlots > 0
-              ? 'border-brand-border bg-brand-soft text-brand'
-              : 'border-stone-200 bg-stone-100 text-stone-600'
-          }`}
-        >
-          {freeSlotsLabel}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onEdit && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                onEdit(home)
+              }}
+              aria-label={`Editar ${home.name}`}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 hover:text-brand cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                onDelete(home)
+              }}
+              aria-label={`Excluir ${home.name}`}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+          <span
+            className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold tabular-nums ${
+              freeSlots > 0
+                ? 'border-brand-border bg-brand-soft text-brand'
+                : 'border-stone-200 bg-stone-100 text-stone-600'
+            }`}
+          >
+            {freeSlotsLabel}
+          </span>
+        </div>
       </div>
 
       <div className="space-y-1.5">

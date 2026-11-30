@@ -7,8 +7,13 @@ import br.org.voluntariadpet.api.domain.enums.AnimalSpecies;
 import br.org.voluntariadpet.api.domain.enums.AnimalStatus;
 import br.org.voluntariadpet.api.module.animal.AnimalDtos.AnimalResponse;
 import br.org.voluntariadpet.api.module.animal.AnimalDtos.CreateAnimalRequest;
+import br.org.voluntariadpet.api.repository.FairPenAnimalRepository;
+import br.org.voluntariadpet.api.repository.FosterAllocationRepository;
+import br.org.voluntariadpet.api.repository.FosterHomeRepository;
 import br.org.voluntariadpet.api.repository.RescuedAnimalRepository;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,9 +21,20 @@ import org.springframework.transaction.annotation.Transactional;
 public class RescuedAnimalService {
 
     private final RescuedAnimalRepository animalRepo;
+    private final FairPenAnimalRepository penAnimalRepo;
+    private final FosterAllocationRepository allocRepo;
+    private final FosterHomeRepository homeRepo;
 
-    public RescuedAnimalService(RescuedAnimalRepository animalRepo) {
+    public RescuedAnimalService(
+            RescuedAnimalRepository animalRepo,
+            FairPenAnimalRepository penAnimalRepo,
+            FosterAllocationRepository allocRepo,
+            FosterHomeRepository homeRepo
+    ) {
         this.animalRepo = animalRepo;
+        this.penAnimalRepo = penAnimalRepo;
+        this.allocRepo = allocRepo;
+        this.homeRepo = homeRepo;
     }
 
     @Transactional(readOnly = true)
@@ -48,6 +64,54 @@ public class RescuedAnimalService {
     public AnimalResponse createAnimal(CreateAnimalRequest req) {
         RescuedAnimal saved = saveEntityFromRequest(req);
         return toDto(saved);
+    }
+
+    @Transactional
+    public AnimalResponse updateAnimal(String id, CreateAnimalRequest req) {
+        RescuedAnimal pet = animalRepo.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Pet nao localizado: " + id));
+        if (req.name() != null && !req.name().isBlank()) {
+            pet.setName(req.name().trim());
+        }
+        if (req.species() != null) {
+            pet.setSpecies(parseSpecies(req.species()));
+        }
+        if (req.sex() != null) {
+            pet.setSex(parseSex(req.sex()));
+        }
+        if (req.size() != null) {
+            pet.setSize(parseSize(req.size()));
+        }
+        if (req.weight() != null) {
+            pet.setWeight(req.weight().trim());
+        }
+        if (req.photo() != null) {
+            pet.setPhotoUrl(req.photo());
+        }
+        if (req.story() != null) {
+            pet.setStory(req.story().trim());
+        }
+        if (req.healthChecklist() != null) {
+            pet.setHealthChecklist(new ArrayList<>(req.healthChecklist()));
+        }
+        return toDto(animalRepo.save(pet));
+    }
+
+    @Transactional
+    public Map<String, String> deleteAnimal(String id) {
+        RescuedAnimal pet = animalRepo.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Pet nao localizado: " + id));
+        penAnimalRepo.findByAnimalId(id).ifPresent(penAnimalRepo::delete);
+        allocRepo.findByAnimalIdAndIsActiveTrue(id).ifPresent(alloc -> {
+            if (alloc.getFosterHome() != null) {
+                var home = alloc.getFosterHome();
+                home.setOccupied(Math.max(0, home.getOccupied() - 1));
+                homeRepo.save(home);
+            }
+            allocRepo.delete(alloc);
+        });
+        animalRepo.delete(pet);
+        return Map.of("deletedId", id, "status", "DELETED");
     }
 
     @Transactional

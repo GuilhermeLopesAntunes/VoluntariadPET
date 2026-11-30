@@ -2,6 +2,7 @@ package br.org.voluntariadpet.api.module.foster;
 
 import br.org.voluntariadpet.api.module.foster.FosterDtos.*;
 import java.util.List;
+import java.util.Map;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -22,6 +23,19 @@ public class FosterHomeController {
     @PostMapping
     public FosterHomeResponse registrarLarTemporario(@RequestBody CreateFosterHomeRequest payload) {
         return fosterSvc.createFosterHome(payload);
+    }
+
+    @PutMapping("/{homeId}")
+    public FosterHomeResponse atualizarLarTemporario(
+            @PathVariable String homeId,
+            @RequestBody CreateFosterHomeRequest payload
+    ) {
+        return fosterSvc.updateFosterHome(homeId, payload);
+    }
+
+    @DeleteMapping("/{homeId}")
+    public Map<String, String> excluirLarTemporario(@PathVariable String homeId) {
+        return fosterSvc.deleteFosterHome(homeId);
     }
 
     @PostMapping("/{homeId}/allocations")

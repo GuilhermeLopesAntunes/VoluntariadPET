@@ -1,12 +1,16 @@
 import { useState } from 'react'
+import { Dialog } from 'radix-ui'
 import {
   ArrowLeft,
   CheckCircle2,
   Home,
   PawPrint,
+  Pencil,
   Plus,
   QrCode,
   ShieldCheck,
+  Trash2,
+  X,
 } from 'lucide-react'
 import {
   INITIAL_ANIMAL_FORM,
@@ -18,12 +22,58 @@ export function RegisterRescuedAnimalPage({
   onBack,
   animals = [],
   onRegisterAnimal,
+  onUpdateAnimal,
+  onDeleteAnimal,
   onOpenFosterHomes,
   onOpenFairQr,
 }) {
   const [formValue, setFormValue] = useState(INITIAL_ANIMAL_FORM)
   const [errorMessage, setErrorMessage] = useState('')
   const [createdAnimal, setCreatedAnimal] = useState(null)
+
+  const [editingPet, setEditingPet] = useState(null)
+  const [editFormValue, setEditFormValue] = useState(INITIAL_ANIMAL_FORM)
+  const [editError, setEditError] = useState('')
+
+  function handleOpenEditPet(pet) {
+    setEditingPet(pet)
+    setEditFormValue({
+      photo: pet.photo ?? null,
+      name: pet.name ?? '',
+      species: pet.species ?? 'Cachorro',
+      sex: pet.sex ?? 'Fêmea',
+      size: pet.size ?? 'Porte médio',
+      weight: pet.weight ?? '',
+      story: pet.story ?? '',
+      healthChecklist: Array.isArray(pet.healthChecklist)
+        ? [...pet.healthChecklist]
+        : [],
+    })
+    setEditError('')
+  }
+
+  function handleEditSubmit(event) {
+    event.preventDefault()
+    if (!editingPet) return
+    const cleanName = editFormValue.name.trim()
+    if (!cleanName) {
+      setEditError('Informe o nome do animal.')
+      return
+    }
+    const updated = {
+      ...editingPet,
+      photo: editFormValue.photo ?? null,
+      name: cleanName,
+      species: editFormValue.species,
+      sex: editFormValue.sex,
+      size: editFormValue.size,
+      weight: (editFormValue.weight ?? '').trim(),
+      story: editFormValue.story.trim(),
+      healthChecklist: editFormValue.healthChecklist ?? [],
+    }
+    onUpdateAnimal?.(editingPet.id, updated)
+    setEditingPet(null)
+  }
 
   function handleSubmit(event) {
     event.preventDefault()
@@ -272,12 +322,100 @@ export function RegisterRescuedAnimalPage({
                       {pet.weight ? ` · ${pet.weight}` : ''}
                     </p>
                   </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditPet(pet)}
+                      aria-label={`Editar ${pet.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 hover:text-brand cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteAnimal?.(pet.id)}
+                      aria-label={`Excluir ${pet.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </article>
               ))}
             </div>
           </section>
         </main>
       </div>
+
+      <Dialog.Root
+        open={Boolean(editingPet)}
+        onOpenChange={(open) => {
+          if (!open) setEditingPet(null)
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <Dialog.Title className="text-lg font-bold text-stone-900">
+                  Editar animal resgatado
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-xs text-stone-500">
+                  Atualize os dados e o checklist sanitário do animal.
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+
+            <form onSubmit={handleEditSubmit} className="mt-4 space-y-4" noValidate>
+              <CreateAnimalForm
+                value={editFormValue}
+                onChange={(nextVal) => {
+                  setEditFormValue(nextVal)
+                  setEditError('')
+                }}
+                idPrefix="edit-rescue"
+              />
+
+              {editError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {editError}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  Salvar alterações
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   )
 }

@@ -84,6 +84,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateAnimal: (id, payload) =>
+    requestJson(`/api/animals/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteAnimal: (id) =>
+    requestJson(`/api/animals/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 
   // 3. Lares Temporários
   listFosterHomes: () => requestJson('/api/foster-homes'),
@@ -91,6 +100,15 @@ export const api = {
     requestJson('/api/foster-homes', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  updateFosterHome: (homeId, payload) =>
+    requestJson(`/api/foster-homes/${encodeURIComponent(homeId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteFosterHome: (homeId) =>
+    requestJson(`/api/foster-homes/${encodeURIComponent(homeId)}`, {
+      method: 'DELETE',
     }),
   allocateAnimalToFosterHome: (homeId, payload) =>
     requestJson(`/api/foster-homes/${encodeURIComponent(homeId)}/allocations`, {
@@ -114,11 +132,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateFairPen: (penId, payload) =>
+    requestJson(`/api/fair/pens/${encodeURIComponent(penId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteFairPen: (penId) =>
+    requestJson(`/api/fair/pens/${encodeURIComponent(penId)}`, {
+      method: 'DELETE',
+    }),
   addAnimalToFairPen: (penId, payload) =>
     requestJson(`/api/fair/pens/${encodeURIComponent(penId)}/animals`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateFairPenAnimal: (penId, penAnimalId, payload) =>
+    requestJson(
+      `/api/fair/pens/${encodeURIComponent(penId)}/animals/${encodeURIComponent(penAnimalId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    ),
   removeAnimalFromFairPen: (penId, penAnimalId) =>
     requestJson(
       `/api/fair/pens/${encodeURIComponent(penId)}/animals/${encodeURIComponent(penAnimalId)}`,

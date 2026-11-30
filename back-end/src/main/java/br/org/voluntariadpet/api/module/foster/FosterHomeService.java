@@ -12,6 +12,7 @@ import br.org.voluntariadpet.api.repository.RescuedAnimalRepository;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,6 +75,56 @@ public class FosterHomeService {
                 .build();
 
         return toHomeResponse(homeRepo.save(home));
+    }
+
+    @Transactional
+    public FosterHomeResponse updateFosterHome(String homeId, CreateFosterHomeRequest req) {
+        FosterHome home = homeRepo.findById(homeId)
+                .orElseThrow(() -> new IllegalArgumentException("Lar temporario nao encontrado: " + homeId));
+
+        if (req.name() != null && !req.name().isBlank()) {
+            home.setName(req.name().trim());
+        }
+        if (req.volunteerName() != null) {
+            home.setVolunteerName(req.volunteerName().trim());
+        }
+        if (req.neighborhood() != null && !req.neighborhood().isBlank()) {
+            home.setNeighborhood(req.neighborhood().trim());
+        }
+        if (req.capacity() > 0) {
+            int activeCount = home.getAllocations() == null ? 0 : (int) home.getAllocations().stream().filter(FosterAllocation::isActive).count();
+            int cap = Math.max(activeCount, Math.max(1, req.capacity()));
+            home.setCapacity(cap);
+            int occ = req.occupied() >= activeCount ? Math.min(cap, req.occupied()) : activeCount;
+            home.setOccupied(occ);
+        }
+        if (req.phoneDisplay() != null && !req.phoneDisplay().isBlank()) {
+            home.setPhoneDisplay(req.phoneDisplay().trim());
+        }
+        if (req.whatsappNumber() != null && !req.whatsappNumber().isBlank()) {
+            home.setWhatsappNumber(req.whatsappNumber().trim());
+        }
+        if (req.notes() != null) {
+            home.setNotes(req.notes().trim());
+        }
+        if (req.tags() != null) {
+            List<FosterTag> tags = new ArrayList<>();
+            for (TagDto t : req.tags()) {
+                tags.add(new FosterTag(t.label(), t.special()));
+            }
+            home.setTags(tags);
+            home.setSpecial(tags.stream().anyMatch(FosterTag::isSpecial));
+        }
+
+        return toHomeResponse(homeRepo.save(home));
+    }
+
+    @Transactional
+    public Map<String, String> deleteFosterHome(String homeId) {
+        FosterHome home = homeRepo.findById(homeId)
+                .orElseThrow(() -> new IllegalArgumentException("Lar temporario nao encontrado: " + homeId));
+        homeRepo.delete(home);
+        return Map.of("deletedId", homeId, "status", "DELETED");
     }
 
     @Transactional
