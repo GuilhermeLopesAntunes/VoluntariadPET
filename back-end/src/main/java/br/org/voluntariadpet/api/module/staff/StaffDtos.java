@@ -22,8 +22,22 @@ public final class StaffDtos {
     public record AccessRequestInput(
             String ddi,
             String phone,
+            String name,
+            String roles,
             String requestType,
             String newPin
+    ) {
+    }
+
+    public record AccessRequestResponse(
+            String id,
+            String ddi,
+            String phone,
+            String volunteerName,
+            String requestedRole,
+            String requestType,
+            String status,
+            String requestedAtLabel
     ) {
     }
 

@@ -1,8 +1,8 @@
 package br.org.voluntariadpet.api.module.staff;
 
 import br.org.voluntariadpet.api.config.DataSeeder;
-import br.org.voluntariadpet.api.domain.entity.StaffAccessRequest;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.*;
+import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,8 +30,23 @@ public class StaffController {
     }
 
     @PostMapping("/access-requests")
-    public StaffAccessRequest registrarSolicitacao(@RequestBody AccessRequestInput payload) {
+    public AccessRequestResponse registrarSolicitacao(@RequestBody AccessRequestInput payload) {
         return staffSvc.createAccessRequest(payload);
+    }
+
+    @GetMapping("/access-requests")
+    public List<AccessRequestResponse> listarSolicitacoesAcesso() {
+        return staffSvc.listAccessRequests();
+    }
+
+    @PatchMapping("/access-requests/{requestId}/approve")
+    public AccessRequestResponse aprovarSolicitacaoAcesso(@PathVariable String requestId) {
+        return staffSvc.approveAccessRequest(requestId);
+    }
+
+    @PatchMapping("/access-requests/{requestId}/reject")
+    public AccessRequestResponse recusarSolicitacaoAcesso(@PathVariable String requestId) {
+        return staffSvc.rejectAccessRequest(requestId);
     }
 
     @GetMapping("/profile")

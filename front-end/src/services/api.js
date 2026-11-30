@@ -57,9 +57,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  listAccessRequests: () => requestJson('/api/staff/access-requests'),
+  approveAccessRequest: (requestId) =>
+    requestJson(`/api/staff/access-requests/${encodeURIComponent(requestId)}/approve`, {
+      method: 'PATCH',
+    }),
+  rejectAccessRequest: (requestId) =>
+    requestJson(`/api/staff/access-requests/${encodeURIComponent(requestId)}/reject`, {
+      method: 'PATCH',
+    }),
   getStaffProfile: () => requestJson('/api/staff/profile'),
   updateStaffProfile: (id, payload) =>
-    requestJson(`/api/staff/profile/${encodeURIComponent(id || 'staff-marina')}`, {
+    requestJson(`/api/staff/profile/${encodeURIComponent(id || 'staff-admin')}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),

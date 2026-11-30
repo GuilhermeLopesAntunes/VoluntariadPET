@@ -1,7 +1,10 @@
 export const INITIAL_STAFF_PROFILE = {
-  name: 'Marina Costa',
-  roles: 'Voluntária · Lar temporário',
+  id: 'staff-admin',
+  name: 'Coordenação VoluntariadPET',
+  roles: 'Administrador · Coordenação Geral',
   photo: null,
+  ddi: '+55',
+  phone: '(38) 99754-6258',
 }
 
 export const POST_ADOPTION_ALERTS_COUNT = 3

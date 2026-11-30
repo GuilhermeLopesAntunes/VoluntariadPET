@@ -101,13 +101,13 @@ public class DataSeeder implements CommandLineRunner {
     private void seedStaff() {
         if (staffRepo.count() > 0) return;
         staffRepo.save(StaffMember.builder()
-                .id("staff-marina")
-                .name("Marina Costa")
-                .roles("Voluntária · Lar temporário")
+                .id("staff-admin")
+                .name("Coordenação VoluntariadPET")
+                .roles("Administrador · Coordenação Geral")
                 .ddi("+55")
-                .phone("(38) 99912-3456")
-                .whatsappNumber("5538999123456")
-                .pinHash("1234")
+                .phone("(38) 99754-6258")
+                .whatsappNumber("5538997546258")
+                .pinHash("4357")
                 .isActive(true)
                 .build());
     }

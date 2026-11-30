@@ -35,6 +35,12 @@ public class StaffAccessRequest {
 
     private String phone;
 
+    private String volunteerName;
+
+    private String requestedRole;
+
+    private String requestedPin;
+
     private String requestType;
 
     @Enumerated(EnumType.STRING)

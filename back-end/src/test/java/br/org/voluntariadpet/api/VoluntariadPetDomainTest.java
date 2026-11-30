@@ -50,14 +50,16 @@ class VoluntariadPetDomainTest {
 
     @Test
     void shouldAuthenticateActiveStaffPin() {
-        StaffMember marina = StaffMember.builder()
-                .id("staff-marina")
-                .name("Marina Costa")
-                .pinHash("1234")
+        StaffMember admin = StaffMember.builder()
+                .id("staff-admin")
+                .name("Coordenação VoluntariadPET")
+                .phone("(38) 99754-6258")
+                .whatsappNumber("5538997546258")
+                .pinHash("4357")
                 .isActive(true)
                 .build();
 
-        Assertions.assertTrue(marina.authenticate("1234"));
-        Assertions.assertFalse(marina.authenticate("9999"));
+        Assertions.assertTrue(admin.authenticate("4357"));
+        Assertions.assertFalse(admin.authenticate("1234"));
     }
 }

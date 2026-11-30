@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import {
   Camera,
+  Check,
   CheckCircle2,
   ChevronRight,
   Eye,
@@ -15,6 +16,7 @@ import {
   Send,
   TriangleAlert,
   User,
+  UserCheck,
   X,
 } from 'lucide-react'
 import {
@@ -22,6 +24,7 @@ import {
   OPERATIONS_ITEMS,
   PUBLIC_ITEMS,
 } from '../data/staffMenuData'
+import { api } from '../services/api'
 import { HelpActionItem } from './HelpActionItem'
 
 const ICON_MAP = {
@@ -62,10 +65,57 @@ export function StaffMenuPage({
 }) {
   const [selectedItem, setSelectedItem] = useState(null)
   const [editOpen, setEditOpen] = useState(false)
+  const [accessRequestsOpen, setAccessRequestsOpen] = useState(false)
+  const [accessRequests, setAccessRequests] = useState([])
   const [resetDone, setResetDone] = useState(false)
   const [draftName, setDraftName] = useState(profile.name)
   const [draftRoles, setDraftRoles] = useState(profile.roles)
   const [draftPhoto, setDraftPhoto] = useState(profile.photo)
+
+  useEffect(() => {
+    api
+      .listAccessRequests()
+      .then((list) => {
+        if (Array.isArray(list)) setAccessRequests(list)
+      })
+      .catch(() => {
+        // ignore offline
+      })
+  }, [])
+
+  async function handleApproveRequest(reqId) {
+    try {
+      const updated = await api.approveAccessRequest(reqId)
+      setAccessRequests((prev) =>
+        prev.map((item) => (item.id === reqId ? updated : item)),
+      )
+    } catch {
+      setAccessRequests((prev) =>
+        prev.map((item) =>
+          item.id === reqId ? { ...item, status: 'APROVADO' } : item,
+        ),
+      )
+    }
+  }
+
+  async function handleRejectRequest(reqId) {
+    try {
+      const updated = await api.rejectAccessRequest(reqId)
+      setAccessRequests((prev) =>
+        prev.map((item) => (item.id === reqId ? updated : item)),
+      )
+    } catch {
+      setAccessRequests((prev) =>
+        prev.map((item) =>
+          item.id === reqId ? { ...item, status: 'REJEITADO' } : item,
+        ),
+      )
+    }
+  }
+
+  const pendingAccessCount = accessRequests.filter(
+    (item) => item.status === 'PENDENTE',
+  ).length
 
   function handleOpenEdit() {
     setDraftName(profile.name)
@@ -179,6 +229,48 @@ export function StaffMenuPage({
             </h2>
 
             <div className="space-y-2.5">
+              <HelpActionItem
+                icon={UserCheck}
+                title="Aprovar novos membros"
+                description="Solicitações de acesso à área da equipe"
+                iconContainerClass={
+                  pendingAccessCount > 0
+                    ? 'bg-amber-50 text-amber-800'
+                    : 'bg-brand-soft text-brand'
+                }
+                cardClassName={
+                  pendingAccessCount > 0
+                    ? 'border-amber-200 hover:border-amber-300 hover:bg-amber-50/40'
+                    : 'border-stone-200/90 hover:border-stone-300 hover:bg-stone-50/70'
+                }
+                badge={
+                  pendingAccessCount > 0 ? (
+                    <span
+                      aria-label={`${pendingAccessCount} solicitações pendentes`}
+                      className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800 tabular-nums"
+                    >
+                      {pendingAccessCount}
+                    </span>
+                  ) : (
+                    <span
+                      aria-label="0 solicitações pendentes"
+                      className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full border border-brand-border bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand tabular-nums"
+                    >
+                      0
+                    </span>
+                  )
+                }
+                onClick={() => {
+                  api
+                    .listAccessRequests()
+                    .then((list) => {
+                      if (Array.isArray(list)) setAccessRequests(list)
+                    })
+                    .catch(() => {})
+                  setAccessRequestsOpen(true)
+                }}
+              />
+
               {OPERATIONS_ITEMS.map((item) => {
                 const Icon = ICON_MAP[item.iconName]
                 const isPostAdoptionItem = item.id === 'alertas-pos-adocao'
@@ -631,6 +723,118 @@ export function StaffMenuPage({
                 </div>
               </>
             )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+      <Dialog.Root
+        open={accessRequestsOpen}
+        onOpenChange={setAccessRequestsOpen}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[85dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                  <UserCheck className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <Dialog.Title className="text-base font-bold text-stone-900">
+                    Solicitações de acesso
+                  </Dialog.Title>
+                  <Dialog.Description className="text-xs text-stone-500">
+                    Aprove ou recuse novos membros da equipe
+                  </Dialog.Description>
+                </div>
+              </div>
+
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {accessRequests.length === 0 ? (
+                <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-center text-xs font-medium text-stone-500">
+                  Nenhuma solicitação de primeiro acesso registrada no momento.
+                </div>
+              ) : (
+                accessRequests.map((req) => (
+                  <article
+                    key={req.id}
+                    className="space-y-2.5 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-2xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-sm font-bold text-stone-900">
+                          {req.volunteerName || 'Novo Voluntário(a)'}
+                        </h3>
+                        <p className="truncate text-xs font-medium text-stone-500">
+                          {req.requestedRole || 'Voluntário(a) · Equipe'}
+                        </p>
+                        <p className="mt-0.5 text-xs font-semibold text-brand tabular-nums">
+                          {req.ddi} {req.phone}
+                        </p>
+                      </div>
+
+                      {req.status === 'PENDENTE' && (
+                        <span className="inline-flex shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                          Pendente
+                        </span>
+                      )}
+                      {req.status === 'APROVADO' && (
+                        <span className="inline-flex shrink-0 items-center rounded-full border border-brand-border bg-brand-soft px-2.5 py-0.5 text-[11px] font-semibold text-brand">
+                          Aprovado
+                        </span>
+                      )}
+                      {req.status === 'REJEITADO' && (
+                        <span className="inline-flex shrink-0 items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
+                          Recusado
+                        </span>
+                      )}
+                    </div>
+
+                    {req.status === 'PENDENTE' && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleApproveRequest(req.id)}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Aceitar como membro</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRejectRequest(req.id)}
+                          className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        >
+                          <span>Recusar</span>
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                ))
+              )}
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </Dialog.Close>
+            </div>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

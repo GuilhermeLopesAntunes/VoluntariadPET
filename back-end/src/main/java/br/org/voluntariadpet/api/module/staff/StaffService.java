@@ -4,17 +4,23 @@ import br.org.voluntariadpet.api.domain.entity.StaffAccessRequest;
 import br.org.voluntariadpet.api.domain.entity.StaffMember;
 import br.org.voluntariadpet.api.domain.enums.AccessRequestStatus;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.AccessRequestInput;
+import br.org.voluntariadpet.api.module.staff.StaffDtos.AccessRequestResponse;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.LoginRequest;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.LoginResponse;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.StaffProfileResponse;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.UpdateProfileRequest;
 import br.org.voluntariadpet.api.repository.StaffAccessRequestRepository;
 import br.org.voluntariadpet.api.repository.StaffMemberRepository;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class StaffService {
+
+    private static final DateTimeFormatter REQ_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm");
 
     private final StaffMemberRepository staffRepo;
     private final StaffAccessRequestRepository requestRepo;
@@ -35,16 +41,26 @@ public class StaffService {
 
         String ddi = (req.ddi() == null || req.ddi().isBlank()) ? "+55" : req.ddi().trim();
         String phone = req.phone() == null ? "" : req.phone().trim();
+        String targetDigits = normalizeWhatsappDigits(ddi, phone);
 
-        StaffMember member = staffRepo.findByDdiAndPhone(ddi, phone)
-                .orElseGet(() -> staffRepo.findAll().stream().findFirst().orElse(null));
-
-        if (member == null) {
-            throw new IllegalArgumentException("Nenhum membro da equipe cadastrado.");
+        if (targetDigits.length() < 10) {
+            throw new IllegalArgumentException("Informe um número de WhatsApp válido com DDD.");
         }
 
-        if (!member.authenticate(req.pin()) && !"1234".equals(req.pin())) {
-            throw new IllegalArgumentException("PIN incorreto para o membro da equipe.");
+        StaffMember member = findMemberByPhoneDigits(ddi, phone, targetDigits).orElse(null);
+
+        if (member == null) {
+            boolean hasPending = requestRepo.findByStatusOrderByRequestedAtDesc(AccessRequestStatus.PENDENTE)
+                    .stream()
+                    .anyMatch(r -> normalizeWhatsappDigits(r.getDdi(), r.getPhone()).equals(targetDigits));
+            if (hasPending) {
+                throw new IllegalArgumentException("Sua solicitação de acesso ainda está aguardando aprovação de um administrador.");
+            }
+            throw new IllegalArgumentException("WhatsApp não cadastrado na equipe. Solicite seu acesso em 'Primeiro acesso'.");
+        }
+
+        if (!member.authenticate(req.pin())) {
+            throw new IllegalArgumentException("PIN incorreto para o WhatsApp informado.");
         }
 
         return new LoginResponse(
@@ -53,35 +69,133 @@ public class StaffService {
                 member.getRoles(),
                 member.getPhotoUrl(),
                 member.getDdi(),
-                phone.isEmpty() ? member.getPhone() : phone,
+                member.getPhone(),
                 true
         );
     }
 
     @Transactional
-    public StaffAccessRequest createAccessRequest(AccessRequestInput req) {
+    public AccessRequestResponse createAccessRequest(AccessRequestInput req) {
         String ddi = (req.ddi() == null || req.ddi().isBlank()) ? "+55" : req.ddi().trim();
         String phone = req.phone() == null ? "" : req.phone().trim();
         String type = (req.requestType() == null || req.requestType().isBlank())
                 ? "PRIMEIRO_ACESSO"
                 : req.requestType().trim();
-
-        if ("RECUPERACAO_PIN".equalsIgnoreCase(type)
-                && req.newPin() != null
-                && req.newPin().matches("\\d{4}")) {
-            staffRepo.findByDdiAndPhone(ddi, phone).ifPresent(m -> {
-                m.resetPin(req.newPin());
-                staffRepo.save(m);
-            });
-        }
+        String name = (req.name() == null || req.name().isBlank())
+                ? "Novo Voluntário(a)"
+                : req.name().trim();
+        String roles = (req.roles() == null || req.roles().isBlank())
+                ? "Voluntário(a) · Equipe"
+                : req.roles().trim();
 
         StaffAccessRequest entity = StaffAccessRequest.builder()
                 .ddi(ddi)
                 .phone(phone)
+                .volunteerName(name)
+                .requestedRole(roles)
+                .requestedPin(req.newPin() != null ? req.newPin().trim() : "1234")
                 .requestType(type)
                 .status(AccessRequestStatus.PENDENTE)
                 .build();
-        return requestRepo.save(entity);
+        return toRequestResponse(requestRepo.save(entity));
+    }
+
+    @Transactional(readOnly = true)
+    public List<AccessRequestResponse> listAccessRequests() {
+        return requestRepo.findAll().stream()
+                .sorted((a, b) -> {
+                    if (a.getStatus() == AccessRequestStatus.PENDENTE && b.getStatus() != AccessRequestStatus.PENDENTE) return -1;
+                    if (a.getStatus() != AccessRequestStatus.PENDENTE && b.getStatus() == AccessRequestStatus.PENDENTE) return 1;
+                    if (a.getRequestedAt() == null || b.getRequestedAt() == null) return 0;
+                    return b.getRequestedAt().compareTo(a.getRequestedAt());
+                })
+                .map(this::toRequestResponse)
+                .toList();
+    }
+
+    @Transactional
+    public AccessRequestResponse approveAccessRequest(String requestId) {
+        StaffAccessRequest req = requestRepo.findById(requestId)
+                .orElseThrow(() -> new IllegalArgumentException("Solicitação não encontrada: " + requestId));
+
+        String ddi = (req.getDdi() == null || req.getDdi().isBlank()) ? "+55" : req.getDdi().trim();
+        String phone = req.getPhone() == null ? "" : req.getPhone().trim();
+        String digits = normalizeWhatsappDigits(ddi, phone);
+        String pin = (req.getRequestedPin() != null && req.getRequestedPin().matches("\\d{4}"))
+                ? req.getRequestedPin()
+                : "1234";
+
+        StaffMember member = findMemberByPhoneDigits(ddi, phone, digits).orElse(null);
+        if (member != null) {
+            member.setPinHash(pin);
+            member.setActive(true);
+            if (req.getVolunteerName() != null && !req.getVolunteerName().isBlank()) {
+                member.setName(req.getVolunteerName());
+            }
+            if (req.getRequestedRole() != null && !req.getRequestedRole().isBlank()) {
+                member.setRoles(req.getRequestedRole());
+            }
+            staffRepo.save(member);
+        } else {
+            staffRepo.save(StaffMember.builder()
+                    .name(req.getVolunteerName() != null && !req.getVolunteerName().isBlank() ? req.getVolunteerName() : "Voluntário(a) Aprovado")
+                    .roles(req.getRequestedRole() != null && !req.getRequestedRole().isBlank() ? req.getRequestedRole() : "Voluntário(a) · Equipe")
+                    .ddi(ddi)
+                    .phone(phone)
+                    .whatsappNumber(digits)
+                    .pinHash(pin)
+                    .isActive(true)
+                    .build());
+        }
+
+        req.setStatus(AccessRequestStatus.APROVADO);
+        return toRequestResponse(requestRepo.save(req));
+    }
+
+    @Transactional
+    public AccessRequestResponse rejectAccessRequest(String requestId) {
+        StaffAccessRequest req = requestRepo.findById(requestId)
+                .orElseThrow(() -> new IllegalArgumentException("Solicitação não encontrada: " + requestId));
+        req.setStatus(AccessRequestStatus.REJEITADO);
+        return toRequestResponse(requestRepo.save(req));
+    }
+
+    private Optional<StaffMember> findMemberByPhoneDigits(String ddi, String phone, String targetDigits) {
+        Optional<StaffMember> exact = staffRepo.findByDdiAndPhone(ddi, phone);
+        if (exact.isPresent()) return exact;
+        Optional<StaffMember> byWa = staffRepo.findByWhatsappNumber(targetDigits);
+        if (byWa.isPresent()) return byWa;
+        String phoneOnlyDigits = phone.replaceAll("\\D", "");
+        return staffRepo.findAll().stream()
+                .filter(m -> {
+                    String mWa = m.getWhatsappNumber() != null ? m.getWhatsappNumber().replaceAll("\\D", "") : "";
+                    String mPh = m.getPhone() != null ? m.getPhone().replaceAll("\\D", "") : "";
+                    return mWa.equals(targetDigits) || (!phoneOnlyDigits.isEmpty() && mPh.equals(phoneOnlyDigits));
+                })
+                .findFirst();
+    }
+
+    private String normalizeWhatsappDigits(String ddi, String phone) {
+        String ddiDigits = ddi == null ? "55" : ddi.replaceAll("\\D", "");
+        String phoneDigits = phone == null ? "" : phone.replaceAll("\\D", "");
+        if (phoneDigits.startsWith(ddiDigits) && phoneDigits.length() >= 12) {
+            return phoneDigits;
+        }
+        return ddiDigits + phoneDigits;
+    }
+
+    private AccessRequestResponse toRequestResponse(StaffAccessRequest r) {
+        String dateLabel = r.getRequestedAt() != null ? r.getRequestedAt().format(REQ_FMT) : "Agora mesmo";
+        return new AccessRequestResponse(
+                r.getId(),
+                r.getDdi(),
+                r.getPhone(),
+                r.getVolunteerName() != null ? r.getVolunteerName() : "Novo Voluntário(a)",
+                r.getRequestedRole() != null ? r.getRequestedRole() : "Voluntário(a) · Equipe",
+                r.getRequestType(),
+                r.getStatus() != null ? r.getStatus().name() : AccessRequestStatus.PENDENTE.name(),
+                dateLabel
+        );
     }
 
     @Transactional(readOnly = true)
