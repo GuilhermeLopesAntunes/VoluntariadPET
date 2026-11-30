@@ -18,12 +18,17 @@ import { RegisterRescuedAnimalPage } from './components/RegisterRescuedAnimalPag
 import { LaunchExpensePage } from './components/LaunchExpensePage'
 import { TelegramBotConfigPage } from './components/TelegramBotConfigPage'
 import { PublicAdoptionCatalogPage } from './components/PublicAdoptionCatalogPage'
+import {
+  DEFAULT_BRANDING_CONFIG,
+  OngBrandingPage,
+} from './components/OngBrandingPage'
 import { INITIAL_STAFF_PROFILE } from './data/staffMenuData'
 import {
   INITIAL_RESCUED_ANIMALS,
   createEntityId,
 } from './data/fosterHomesData'
 import { api } from './services/api'
+import { applyBrandColor } from './theme'
 
 const LEGACY_STORAGE_KEYS = [
   'voluntariadpet_v1_staffProfile',
@@ -69,6 +74,7 @@ function loadActiveView(initialBaiaNumber, hasSession) {
       'foster-homes',
       'fair-qr',
       'post-adoption-alerts',
+      'ong-branding',
     ])
     if (staffOnlyViews.has(savedView) && !hasSession) {
       return 'staff-login'
@@ -115,6 +121,7 @@ function App() {
   const [adoptedPets, setAdoptedPets] = useState([])
   const [sponsorshipQuotas, setSponsorshipQuotas] = useState([])
   const [transparencyReports, setTransparencyReports] = useState([])
+  const [branding, setBranding] = useState(DEFAULT_BRANDING_CONFIG)
 
   const [publicScannedPenNumber, setPublicScannedPenNumber] = useState(
     initialBaiaNumber,
@@ -131,6 +138,7 @@ function App() {
   const syncFromBackend = useCallback(async () => {
     const [
       profileRes,
+      brandingRes,
       animalsRes,
       fosterRes,
       pensRes,
@@ -141,6 +149,7 @@ function App() {
       reportsRes,
     ] = await Promise.all([
       api.getStaffProfile().catch(() => null),
+      api.getBrandingConfig().catch(() => null),
       api.listAnimals().catch(() => []),
       api.listFosterHomes().catch(() => []),
       api.listFairPens().catch(() => []),
@@ -150,6 +159,14 @@ function App() {
       api.listQuotas().catch(() => []),
       api.listTransparencyReports().catch(() => []),
     ])
+
+    if (brandingRes?.ongName) {
+      setBranding(brandingRes)
+      if (brandingRes.primaryColor) {
+        applyBrandColor(brandingRes.primaryColor)
+      }
+      document.title = brandingRes.ongName
+    }
 
     if (profileRes?.name) {
       setStaffProfile({
@@ -867,6 +884,28 @@ function App() {
     navigateToView('telegram-bot-config')
   }
 
+  function handleOpenBranding() {
+    navigateToView('ong-branding')
+  }
+
+  function handleSaveBranding(nextBranding) {
+    setBranding(nextBranding)
+    if (nextBranding?.primaryColor) {
+      applyBrandColor(nextBranding.primaryColor)
+    }
+    if (nextBranding?.ongName) {
+      document.title = nextBranding.ongName
+    }
+    api
+      .updateBrandingConfig(nextBranding)
+      .then((saved) => {
+        if (saved?.ongName) {
+          setBranding(saved)
+        }
+      })
+      .catch(() => {})
+  }
+
   function handleAddExpenseToReport(
     monthId,
     newExpense,
@@ -1140,6 +1179,7 @@ function App() {
         onOpenSponsorshipQuotas={() =>
           handleOpenSponsorshipQuotas('staff-menu')
         }
+        onOpenBranding={handleOpenBranding}
         onResetDemoData={handleResetDemoData}
         onBackHome={handleBackToHome}
         onLogout={handleStaffLogout}
@@ -1271,15 +1311,26 @@ function App() {
     )
   }
 
+  if (activeView === 'ong-branding') {
+    return (
+      <OngBrandingPage
+        onBack={handleBackToStaffMenu}
+        branding={branding}
+        onSaveBranding={handleSaveBranding}
+      />
+    )
+  }
+
   return (
     <div id="inicio" className="mx-auto flow-root min-h-dvh max-w-md">
       <div className="mx-[16px] my-[24px] pb-24 space-y-7">
-        <Header onOpenStaffLogin={handleOpenStaffArea} />
+        <Header onOpenStaffLogin={handleOpenStaffArea} branding={branding} />
 
         <main className="space-y-8">
           <HeroSection
             availableCount={catalogAnimals.length}
             onViewAnimals={() => handleOpenCatalog(null)}
+            branding={branding}
           />
 
           <HelpSection

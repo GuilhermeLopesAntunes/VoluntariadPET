@@ -75,6 +75,12 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  getBrandingConfig: () => requestJson('/api/staff/branding'),
+  updateBrandingConfig: (payload) =>
+    requestJson('/api/staff/branding', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   // 2. Animais Resgatados
   listAnimals: () => requestJson('/api/animals'),

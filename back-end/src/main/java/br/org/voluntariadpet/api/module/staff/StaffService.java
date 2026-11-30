@@ -1,14 +1,17 @@
 package br.org.voluntariadpet.api.module.staff;
 
+import br.org.voluntariadpet.api.domain.entity.OngBrandingConfig;
 import br.org.voluntariadpet.api.domain.entity.StaffAccessRequest;
 import br.org.voluntariadpet.api.domain.entity.StaffMember;
 import br.org.voluntariadpet.api.domain.enums.AccessRequestStatus;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.AccessRequestInput;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.AccessRequestResponse;
+import br.org.voluntariadpet.api.module.staff.StaffDtos.BrandingConfigDto;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.LoginRequest;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.LoginResponse;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.StaffProfileResponse;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.UpdateProfileRequest;
+import br.org.voluntariadpet.api.repository.OngBrandingConfigRepository;
 import br.org.voluntariadpet.api.repository.StaffAccessRequestRepository;
 import br.org.voluntariadpet.api.repository.StaffMemberRepository;
 import java.time.format.DateTimeFormatter;
@@ -24,13 +27,16 @@ public class StaffService {
 
     private final StaffMemberRepository staffRepo;
     private final StaffAccessRequestRepository requestRepo;
+    private final OngBrandingConfigRepository brandingRepo;
 
     public StaffService(
             StaffMemberRepository staffRepo,
-            StaffAccessRequestRepository requestRepo
+            StaffAccessRequestRepository requestRepo,
+            OngBrandingConfigRepository brandingRepo
     ) {
         this.staffRepo = staffRepo;
         this.requestRepo = requestRepo;
+        this.brandingRepo = brandingRepo;
     }
 
     @Transactional(readOnly = true)
@@ -215,6 +221,69 @@ public class StaffService {
         member.updateProfile(req.name(), req.roles(), req.photoUrl());
         StaffMember saved = staffRepo.save(member);
         return toProfileResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public BrandingConfigDto getBrandingConfig() {
+        OngBrandingConfig cfg = brandingRepo.findById("branding-main")
+                .or(() -> brandingRepo.findAll().stream().findFirst())
+                .orElseGet(() -> OngBrandingConfig.builder()
+                        .id("branding-main")
+                        .ongName("VoluntariadPET")
+                        .primaryColor("#047857")
+                        .iconName("paw")
+                        .heroTitle("Adote, acolha ou apadrinhe.")
+                        .heroSubtitle("Proteção animal com selo sanitário e prestação de contas em tempo real.")
+                        .pixKey("12.345.678/0001-90")
+                        .cityState("Montes Claros/MG")
+                        .build());
+        return toBrandingDto(cfg);
+    }
+
+    @Transactional
+    public BrandingConfigDto updateBrandingConfig(BrandingConfigDto req) {
+        OngBrandingConfig cfg = brandingRepo.findById("branding-main")
+                .or(() -> brandingRepo.findAll().stream().findFirst())
+                .orElseGet(() -> OngBrandingConfig.builder().id("branding-main").build());
+
+        if (req.ongName() != null && !req.ongName().isBlank()) {
+            cfg.setOngName(req.ongName().trim());
+        }
+        if (req.primaryColor() != null && !req.primaryColor().isBlank()) {
+            cfg.setPrimaryColor(req.primaryColor().trim());
+        }
+        if (req.iconName() != null && !req.iconName().isBlank()) {
+            cfg.setIconName(req.iconName().trim());
+        }
+        cfg.setCustomLogoUrl(req.customLogoUrl());
+        if (req.heroTitle() != null && !req.heroTitle().isBlank()) {
+            cfg.setHeroTitle(req.heroTitle().trim());
+        }
+        if (req.heroSubtitle() != null && !req.heroSubtitle().isBlank()) {
+            cfg.setHeroSubtitle(req.heroSubtitle().trim());
+        }
+        if (req.pixKey() != null && !req.pixKey().isBlank()) {
+            cfg.setPixKey(req.pixKey().trim());
+        }
+        if (req.cityState() != null && !req.cityState().isBlank()) {
+            cfg.setCityState(req.cityState().trim());
+        }
+
+        return toBrandingDto(brandingRepo.save(cfg));
+    }
+
+    private BrandingConfigDto toBrandingDto(OngBrandingConfig c) {
+        return new BrandingConfigDto(
+                c.getId(),
+                c.getOngName(),
+                c.getPrimaryColor(),
+                c.getIconName(),
+                c.getCustomLogoUrl(),
+                c.getHeroTitle(),
+                c.getHeroSubtitle(),
+                c.getPixKey(),
+                c.getCityState()
+        );
     }
 
     private StaffProfileResponse toProfileResponse(StaffMember m) {

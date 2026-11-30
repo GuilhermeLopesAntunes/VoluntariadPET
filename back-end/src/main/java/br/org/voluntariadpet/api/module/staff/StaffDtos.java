@@ -54,4 +54,17 @@ public final class StaffDtos {
             String whatsappNumber
     ) {
     }
+
+    public record BrandingConfigDto(
+            String id,
+            String ongName,
+            String primaryColor,
+            String iconName,
+            String customLogoUrl,
+            String heroTitle,
+            String heroSubtitle,
+            String pixKey,
+            String cityState
+    ) {
+    }
 }

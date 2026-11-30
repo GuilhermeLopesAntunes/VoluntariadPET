@@ -61,4 +61,14 @@ public class StaffController {
     ) {
         return staffSvc.updateProfile(id, payload);
     }
+
+    @GetMapping("/branding")
+    public BrandingConfigDto obterPersonalizacaoOng() {
+        return staffSvc.getBrandingConfig();
+    }
+
+    @PutMapping("/branding")
+    public BrandingConfigDto atualizarPersonalizacaoOng(@RequestBody BrandingConfigDto payload) {
+        return staffSvc.updateBrandingConfig(payload);
+    }
 }

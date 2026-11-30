@@ -1,6 +1,11 @@
 import { ArrowRight } from 'lucide-react'
+import { DEFAULT_BRANDING_CONFIG } from './OngBrandingPage'
 
-export function HeroSection({ availableCount, onViewAnimals }) {
+export function HeroSection({
+  availableCount,
+  onViewAnimals,
+  branding = DEFAULT_BRANDING_CONFIG,
+}) {
   return (
     <section aria-labelledby="hero-title" className="space-y-4">
       <div className="space-y-2.5">
@@ -8,10 +13,11 @@ export function HeroSection({ availableCount, onViewAnimals }) {
           id="hero-title"
           className="text-[1.75rem] leading-[1.15] font-extrabold tracking-tight text-stone-900"
         >
-          Adote, acolha ou apadrinhe.
+          {branding?.heroTitle || 'Adote, acolha ou apadrinhe.'}
         </h1>
         <h2 className="text-[0.95rem] leading-relaxed font-normal text-stone-600">
-          Proteção animal com selo sanitário e prestação de contas em tempo real.
+          {branding?.heroSubtitle ||
+            'Proteção animal com selo sanitário e prestação de contas em tempo real.'}
         </h2>
       </div>
 

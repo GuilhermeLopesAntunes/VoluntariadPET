@@ -9,6 +9,7 @@ import {
   Gift,
   Home,
   LogOut,
+  Palette,
   PawPrint,
   QrCode,
   Receipt,
@@ -58,6 +59,7 @@ export function StaffMenuPage({
   onOpenTelegramBotConfig,
   onOpenAccountability,
   onOpenSponsorshipQuotas,
+  onOpenBranding,
   onBackHome,
   onLogout,
   sosAlertsCount,
@@ -429,10 +431,17 @@ export function StaffMenuPage({
               id="public-section-title"
               className="text-base font-bold tracking-tight text-stone-900"
             >
-              Público
+              Público e Identidade
             </h2>
 
             <div className="space-y-2.5">
+              <HelpActionItem
+                icon={Palette}
+                title="Personalizar site da ONG"
+                description="Paleta de cores, nome, ícone e textos da capa"
+                onClick={() => onOpenBranding?.()}
+              />
+
               {PUBLIC_ITEMS.map((item) => {
                 const Icon = ICON_MAP[item.iconName]
                 return (

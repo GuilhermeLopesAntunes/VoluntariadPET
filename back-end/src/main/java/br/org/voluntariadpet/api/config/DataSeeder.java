@@ -28,6 +28,7 @@ public class DataSeeder implements CommandLineRunner {
     private final QuotaSponsorContributionRepository contribRepo;
     private final MonthlyTransparencyReportRepository reportRepo;
     private final TelegramBotConfigRepository botRepo;
+    private final OngBrandingConfigRepository brandingRepo;
 
     public DataSeeder(
             StaffMemberRepository staffRepo,
@@ -45,7 +46,8 @@ public class DataSeeder implements CommandLineRunner {
             SponsorshipQuotaRepository quotaRepo,
             QuotaSponsorContributionRepository contribRepo,
             MonthlyTransparencyReportRepository reportRepo,
-            TelegramBotConfigRepository botRepo
+            TelegramBotConfigRepository botRepo,
+            OngBrandingConfigRepository brandingRepo
     ) {
         this.staffRepo = staffRepo;
         this.accessRequestRepo = accessRequestRepo;
@@ -63,11 +65,13 @@ public class DataSeeder implements CommandLineRunner {
         this.contribRepo = contribRepo;
         this.reportRepo = reportRepo;
         this.botRepo = botRepo;
+        this.brandingRepo = brandingRepo;
     }
 
     @Override
     @Transactional
     public void run(String... args) {
+        seedBranding();
         seedStaff();
         seedAnimalsAndFairPens();
         seedInitialAdoptions();
@@ -79,6 +83,7 @@ public class DataSeeder implements CommandLineRunner {
 
     @Transactional
     public void resetAndReseedAll() {
+        brandingRepo.deleteAll();
         reportRepo.deleteAll();
         contribRepo.deleteAll();
         quotaRepo.deleteAll();
@@ -96,6 +101,21 @@ public class DataSeeder implements CommandLineRunner {
         accessRequestRepo.deleteAll();
         staffRepo.deleteAll();
         run();
+    }
+
+    private void seedBranding() {
+        if (brandingRepo.count() > 0) return;
+        brandingRepo.save(OngBrandingConfig.builder()
+                .id("branding-main")
+                .ongName("VoluntariadPET")
+                .primaryColor("#047857")
+                .iconName("paw")
+                .customLogoUrl(null)
+                .heroTitle("Adote, acolha ou apadrinhe.")
+                .heroSubtitle("Proteção animal com selo sanitário e prestação de contas em tempo real.")
+                .pixKey("12.345.678/0001-90")
+                .cityState("Montes Claros/MG")
+                .build());
     }
 
     private void seedStaff() {
