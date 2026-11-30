@@ -107,7 +107,7 @@ export function StaffMenuPage({
     } catch {
       setAccessRequests((prev) =>
         prev.map((item) =>
-          item.id === reqId ? { ...item, status: 'REJEITADO' } : item,
+          item.id === reqId ? { ...item, status: 'RECUSADO' } : item,
         ),
       )
     }
@@ -793,7 +793,7 @@ export function StaffMenuPage({
                           Aprovado
                         </span>
                       )}
-                      {req.status === 'REJEITADO' && (
+                      {(req.status === 'RECUSADO' || req.status === 'REJEITADO') && (
                         <span className="inline-flex shrink-0 items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
                           Recusado
                         </span>

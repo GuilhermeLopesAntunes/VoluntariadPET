@@ -156,7 +156,7 @@ public class StaffService {
     public AccessRequestResponse rejectAccessRequest(String requestId) {
         StaffAccessRequest req = requestRepo.findById(requestId)
                 .orElseThrow(() -> new IllegalArgumentException("Solicitação não encontrada: " + requestId));
-        req.setStatus(AccessRequestStatus.REJEITADO);
+        req.setStatus(AccessRequestStatus.RECUSADO);
         return toRequestResponse(requestRepo.save(req));
     }
 
