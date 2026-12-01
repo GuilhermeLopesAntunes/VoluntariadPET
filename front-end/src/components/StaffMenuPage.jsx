@@ -28,6 +28,7 @@ import {
   PUBLIC_ITEMS,
 } from '../data/staffMenuData'
 import { api } from '../services/api'
+import { compressImageFile } from '../utils/imageCompressor'
 import { ConfirmDialog } from './ConfirmDialog'
 import { HelpActionItem } from './HelpActionItem'
 
@@ -53,6 +54,7 @@ function getInitials(name) {
 
 export function StaffMenuPage({
   profile,
+  staffRole = 'VOLUNTEER',
   onUpdateProfile,
   onOpenFosterHomes,
   onOpenRegisterAnimal,
@@ -68,6 +70,7 @@ export function StaffMenuPage({
   sosAlertsCount,
   onResetDemoData,
 }) {
+  const isAdmin = staffRole === 'ADMIN'
   const [selectedItem, setSelectedItem] = useState(null)
   const [editOpen, setEditOpen] = useState(false)
   const [accessRequestsOpen, setAccessRequestsOpen] = useState(false)
@@ -77,15 +80,19 @@ export function StaffMenuPage({
   const [editingMember, setEditingMember] = useState(null)
   const [memberDraftName, setMemberDraftName] = useState('')
   const [memberDraftRoles, setMemberDraftRoles] = useState('')
+  const [memberDraftSystemRole, setMemberDraftSystemRole] =
+    useState('VOLUNTEER')
   const [memberDraftPin, setMemberDraftPin] = useState('')
   const [memberError, setMemberError] = useState('')
   const [confirmDeleteMember, setConfirmDeleteMember] = useState(null)
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false)
   const [resetDone, setResetDone] = useState(false)
   const [draftName, setDraftName] = useState(profile.name)
   const [draftRoles, setDraftRoles] = useState(profile.roles)
   const [draftPhoto, setDraftPhoto] = useState(profile.photo)
 
   function refreshTeamData() {
+    if (!isAdmin) return
     api
       .listAccessRequests()
       .then((list) => {
@@ -101,36 +108,46 @@ export function StaffMenuPage({
   }
 
   useEffect(() => {
-    refreshTeamData()
-  }, [])
+    if (!isAdmin) return
+    let cancelled = false
+    Promise.all([
+      api.listAccessRequests().catch(() => null),
+      api.listStaffMembers().catch(() => null),
+    ]).then(([reqs, members]) => {
+      if (cancelled) return
+      if (Array.isArray(reqs)) setAccessRequests(reqs)
+      if (Array.isArray(members)) setStaffMembers(members)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isAdmin])
 
   async function handleApproveRequest(reqId) {
+    setMemberError('')
     try {
       const updated = await api.approveAccessRequest(reqId)
       setAccessRequests((prev) =>
         prev.map((item) => (item.id === reqId ? updated : item)),
       )
       refreshTeamData()
-    } catch {
-      setAccessRequests((prev) =>
-        prev.map((item) =>
-          item.id === reqId ? { ...item, status: 'APROVADO' } : item,
-        ),
+    } catch (err) {
+      setMemberError(
+        err?.message || 'Não foi possível aprovar a solicitação de acesso.',
       )
     }
   }
 
   async function handleRejectRequest(reqId) {
+    setMemberError('')
     try {
       const updated = await api.rejectAccessRequest(reqId)
       setAccessRequests((prev) =>
         prev.map((item) => (item.id === reqId ? updated : item)),
       )
-    } catch {
-      setAccessRequests((prev) =>
-        prev.map((item) =>
-          item.id === reqId ? { ...item, status: 'RECUSADO' } : item,
-        ),
+    } catch (err) {
+      setMemberError(
+        err?.message || 'Não foi possível recusar a solicitação de acesso.',
       )
     }
   }
@@ -139,6 +156,7 @@ export function StaffMenuPage({
     setEditingMember(member)
     setMemberDraftName(member.name || '')
     setMemberDraftRoles(member.roles || '')
+    setMemberDraftSystemRole(member.systemRole || 'VOLUNTEER')
     setMemberDraftPin('')
     setMemberError('')
   }
@@ -155,6 +173,7 @@ export function StaffMenuPage({
       const saved = await api.updateStaffMember(editingMember.id, {
         name: memberDraftName.trim(),
         roles: memberDraftRoles.trim(),
+        systemRole: memberDraftSystemRole,
         newPin: pinClean || null,
         isActive: editingMember.isActive,
       })
@@ -189,17 +208,22 @@ export function StaffMenuPage({
     setEditOpen(true)
   }
 
-  function handlePhotoChange(event) {
+  async function handlePhotoChange(event) {
     const file = event.target.files?.[0]
+    event.target.value = ''
     if (!file) return
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setDraftPhoto(reader.result)
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 512,
+        maxBytes: 120 * 1024,
+      })
+      if (compressed) {
+        setDraftPhoto(compressed)
       }
+    } catch {
+      // erro tratado pelo limite de formato
     }
-    reader.readAsDataURL(file)
   }
 
   function handleSaveProfile(event) {
@@ -294,44 +318,46 @@ export function StaffMenuPage({
             </h2>
 
             <div className="space-y-2.5">
-              <HelpActionItem
-                icon={UserCheck}
-                title="Membros e solicitações de acesso"
-                description="Aprove pedidos, redefina PIN ou gerencie a equipe"
-                iconContainerClass={
-                  pendingAccessCount > 0
-                    ? 'bg-amber-50 text-amber-800'
-                    : 'bg-brand-soft text-brand'
-                }
-                cardClassName={
-                  pendingAccessCount > 0
-                    ? 'border-amber-200 hover:border-amber-300 hover:bg-amber-50/40'
-                    : 'border-stone-200/90 hover:border-stone-300 hover:bg-stone-50/70'
-                }
-                badge={
-                  pendingAccessCount > 0 ? (
-                    <span
-                      aria-label={`${pendingAccessCount} solicitações pendentes`}
-                      className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800 tabular-nums"
-                    >
-                      {pendingAccessCount}
-                    </span>
-                  ) : (
-                    <span
-                      aria-label="0 solicitações pendentes"
-                      className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full border border-brand-border bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand tabular-nums"
-                    >
-                      0
-                    </span>
-                  )
-                }
-                onClick={() => {
-                  refreshTeamData()
-                  setEditingMember(null)
-                  setMemberError('')
-                  setAccessRequestsOpen(true)
-                }}
-              />
+              {isAdmin && (
+                <HelpActionItem
+                  icon={UserCheck}
+                  title="Membros e solicitações de acesso"
+                  description="Aprove pedidos, redefina PIN ou gerencie a equipe"
+                  iconContainerClass={
+                    pendingAccessCount > 0
+                      ? 'bg-amber-50 text-amber-800'
+                      : 'bg-brand-soft text-brand'
+                  }
+                  cardClassName={
+                    pendingAccessCount > 0
+                      ? 'border-amber-200 hover:border-amber-300 hover:bg-amber-50/40'
+                      : 'border-stone-200/90 hover:border-stone-300 hover:bg-stone-50/70'
+                  }
+                  badge={
+                    pendingAccessCount > 0 ? (
+                      <span
+                        aria-label={`${pendingAccessCount} solicitações pendentes`}
+                        className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800 tabular-nums"
+                      >
+                        {pendingAccessCount}
+                      </span>
+                    ) : (
+                      <span
+                        aria-label="0 solicitações pendentes"
+                        className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full border border-brand-border bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand tabular-nums"
+                      >
+                        0
+                      </span>
+                    )
+                  }
+                  onClick={() => {
+                    refreshTeamData()
+                    setEditingMember(null)
+                    setMemberError('')
+                    setAccessRequestsOpen(true)
+                  }}
+                />
+              )}
 
               {OPERATIONS_ITEMS.map((item) => {
                 const Icon = ICON_MAP[item.iconName]
@@ -561,35 +587,33 @@ export function StaffMenuPage({
               <span>Sair</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                onResetDemoData?.()
-                setResetDone(true)
-                setTimeout(() => setResetDone(false), 3000)
-              }}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs font-semibold text-stone-600 transition-colors hover:border-stone-300 hover:bg-stone-100 hover:text-stone-800 active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-            >
-              {resetDone ? (
-                <>
-                  <CheckCircle2
-                    className="h-3.5 w-3.5 text-brand"
-                    aria-hidden="true"
-                  />
-                  <span className="text-brand">
-                    Dados de demonstração restaurados!
-                  </span>
-                </>
-              ) : (
-                <>
-                  <RotateCcw
-                    className="h-3.5 w-3.5 text-stone-500"
-                    aria-hidden="true"
-                  />
-                  <span>Restaurar dados iniciais de demonstração</span>
-                </>
-              )}
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(true)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs font-semibold text-stone-600 transition-colors hover:border-stone-300 hover:bg-stone-100 hover:text-stone-800 active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              >
+                {resetDone ? (
+                  <>
+                    <CheckCircle2
+                      className="h-3.5 w-3.5 text-brand"
+                      aria-hidden="true"
+                    />
+                    <span className="text-brand">
+                      Dados de demonstração restaurados!
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw
+                      className="h-3.5 w-3.5 text-stone-500"
+                      aria-hidden="true"
+                    />
+                    <span>Restaurar dados iniciais de demonstração</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </main>
       </div>
@@ -975,6 +999,36 @@ export function StaffMenuPage({
                     />
                   </div>
                   <div className="space-y-1">
+                    <span className="block text-[11px] font-semibold text-stone-700">
+                      Nível de permissão
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { id: 'VOLUNTEER', label: 'Voluntário' },
+                        { id: 'ADMIN', label: 'Administrador' },
+                      ].map((roleOpt) => {
+                        const active = memberDraftSystemRole === roleOpt.id
+                        return (
+                          <button
+                            key={roleOpt.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              setMemberDraftSystemRole(roleOpt.id)
+                            }
+                            className={`rounded-xl border py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? 'border-brand bg-brand text-white'
+                                : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                            }`}
+                          >
+                            {roleOpt.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
                     <label
                       htmlFor="edit-member-pin"
                       className="block text-[11px] font-semibold text-stone-700"
@@ -988,7 +1042,7 @@ export function StaffMenuPage({
                       inputMode="numeric"
                       value={memberDraftPin}
                       onChange={(e) => setMemberDraftPin(e.target.value)}
-                      placeholder="Ex: 4357"
+                      placeholder="••••"
                       className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-stone-900 focus:border-brand focus:outline-none"
                     />
                   </div>
@@ -1092,6 +1146,23 @@ export function StaffMenuPage({
         confirmLabel="Sim, remover acesso"
         onConfirm={() => {
           if (confirmDeleteMember) handleDeleteMember(confirmDeleteMember.id)
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmResetOpen}
+        onOpenChange={setConfirmResetOpen}
+        title="Restaurar dados iniciais de demonstração?"
+        description="ATENÇÃO: Esta ação apagará todos os cadastros atuais no MySQL e restaurará os dados de demonstração. Deseja continuar?"
+        confirmLabel="Sim, restaurar tudo"
+        onConfirm={async () => {
+          try {
+            await onResetDemoData?.()
+            setResetDone(true)
+            setTimeout(() => setResetDone(false), 3000)
+          } catch {
+            // erro já exibido via ToastBanner
+          }
         }}
       />
     </div>

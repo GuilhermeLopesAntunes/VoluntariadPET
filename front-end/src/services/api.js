@@ -3,6 +3,12 @@
 const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_URL || ''
 const SESSION_STORAGE_AUTH_KEY = 'voluntariadpet_auth_session'
 
+let unauthorizedHandler = null
+
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = typeof fn === 'function' ? fn : null
+}
+
 function getStoredAuthToken() {
   if (typeof window === 'undefined') return null
   try {
@@ -46,7 +52,18 @@ async function requestJson(path, options = {}) {
     } catch {
       // ignore parse error
     }
-    throw new Error(errorMsg)
+
+    if (
+      response.status === 401 &&
+      !path.includes('/api/staff/login') &&
+      token
+    ) {
+      unauthorizedHandler?.(errorMsg)
+    }
+
+    const err = new Error(errorMsg)
+    err.status = response.status
+    throw err
   }
 
   if (response.status === 204) {
@@ -84,9 +101,9 @@ export const api = {
     requestJson(`/api/staff/access-requests/${encodeURIComponent(requestId)}/reject`, {
       method: 'PATCH',
     }),
-  getStaffProfile: () => requestJson('/api/staff/profile'),
-  updateStaffProfile: (id, payload) =>
-    requestJson(`/api/staff/profile/${encodeURIComponent(id || 'staff-admin')}`, {
+  getMyStaffProfile: () => requestJson('/api/staff/me'),
+  updateStaffProfile: (_id, payload) =>
+    requestJson('/api/staff/me', {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),

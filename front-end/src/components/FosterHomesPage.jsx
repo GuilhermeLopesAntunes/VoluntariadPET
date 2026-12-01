@@ -338,6 +338,7 @@ export function FosterHomesPage({
         species: newAnimalForm.species,
         sex: newAnimalForm.sex,
         size: newAnimalForm.size,
+        weight: (newAnimalForm.weight || '').trim(),
         story: newAnimalForm.story.trim(),
         healthChecklist: newAnimalForm.healthChecklist ?? [],
       }

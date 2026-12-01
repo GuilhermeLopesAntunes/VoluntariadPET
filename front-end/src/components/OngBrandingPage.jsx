@@ -2,59 +2,25 @@ import { useState } from 'react'
 import {
   ArrowLeft,
   Camera,
-  Cat,
   Check,
   CheckCircle2,
-  Dog,
-  Heart,
-  HeartHandshake,
-  Home,
   Palette,
-  PawPrint,
   RotateCcw,
-  ShieldCheck,
-  Sparkles,
-  Star,
 } from 'lucide-react'
 import {
+  DEFAULT_BRAND_COLOR,
   applyBrandColor,
   applySiteFavicon,
+  sanitizeHexColor,
 } from '../theme'
 import {
   BRAND_COLOR_PALETTES,
   BRAND_ICON_OPTIONS,
   DEFAULT_BRANDING_CONFIG,
 } from '../data/brandingData'
-
-const BRAND_ICON_MAP = {
-  paw: PawPrint,
-  heart: Heart,
-  handshake: HeartHandshake,
-  shield: ShieldCheck,
-  dog: Dog,
-  cat: Cat,
-  sparkles: Sparkles,
-  home: Home,
-  star: Star,
-}
-
-export function BrandLogoIcon({
-  iconName = 'paw',
-  customLogoUrl = null,
-  className = 'h-5 w-5',
-}) {
-  if (customLogoUrl) {
-    return (
-      <img
-        src={customLogoUrl}
-        alt="Logo da ONG"
-        className="h-full w-full object-cover"
-      />
-    )
-  }
-  const IconComp = BRAND_ICON_MAP[iconName] || PawPrint
-  return <IconComp className={className} aria-hidden="true" />
-}
+import { isValidHexColor } from '../utils/formatters'
+import { compressImageFile } from '../utils/imageCompressor'
+import { BrandLogoIcon } from './BrandLogoIcon'
 
 export function OngBrandingPage({
   onBack,
@@ -86,73 +52,96 @@ export function OngBrandingPage({
     branding.cityState || DEFAULT_BRANDING_CONFIG.cityState,
   )
   const [savedSuccess, setSavedSuccess] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+
+  function handleBackWithRevert() {
+    applyBrandColor(branding.primaryColor || DEFAULT_BRANDING_CONFIG.primaryColor)
+    applySiteFavicon({
+      customLogoUrl: branding.customLogoUrl || null,
+      iconName: branding.iconName || DEFAULT_BRANDING_CONFIG.iconName,
+      primaryColor: branding.primaryColor || DEFAULT_BRANDING_CONFIG.primaryColor,
+    })
+    onBack?.()
+  }
 
   function handleColorSelect(nextHex) {
     setPrimaryColor(nextHex)
-    applyBrandColor(nextHex)
-    applySiteFavicon({
-      customLogoUrl,
-      iconName,
-      primaryColor: nextHex,
-    })
+    setFormError('')
+    if (isValidHexColor(nextHex)) {
+      applyBrandColor(nextHex)
+      applySiteFavicon({
+        customLogoUrl,
+        iconName,
+        primaryColor: nextHex,
+      })
+    }
     setSavedSuccess(false)
   }
 
-  function handleLogoUpload(event) {
+  async function handleLogoUpload(event) {
     const file = event.target.files?.[0]
+    event.target.value = ''
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCustomLogoUrl(reader.result)
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 512,
+        maxBytes: 120 * 1024,
+        preferPng: true,
+      })
+      if (compressed) {
+        setCustomLogoUrl(compressed)
         applySiteFavicon({
-          customLogoUrl: reader.result,
+          customLogoUrl: compressed,
           iconName,
-          primaryColor,
+          primaryColor: sanitizeHexColor(primaryColor),
         })
         setSavedSuccess(false)
+        setFormError('')
       }
+    } catch (err) {
+      setFormError(err?.message || 'Não foi possível processar o logotipo.')
     }
-    reader.readAsDataURL(file)
   }
 
-  function handleRestoreDefaults() {
-    setOngName(DEFAULT_BRANDING_CONFIG.ongName)
-    setPrimaryColor(DEFAULT_BRANDING_CONFIG.primaryColor)
-    setIconName(DEFAULT_BRANDING_CONFIG.iconName)
-    setCustomLogoUrl(null)
-    setHeroTitle(DEFAULT_BRANDING_CONFIG.heroTitle)
-    setHeroSubtitle(DEFAULT_BRANDING_CONFIG.heroSubtitle)
-    setPixKey(DEFAULT_BRANDING_CONFIG.pixKey)
-    setCityState(DEFAULT_BRANDING_CONFIG.cityState)
-    applyBrandColor(DEFAULT_BRANDING_CONFIG.primaryColor)
-    applySiteFavicon({
-      customLogoUrl: null,
-      iconName: DEFAULT_BRANDING_CONFIG.iconName,
-      primaryColor: DEFAULT_BRANDING_CONFIG.primaryColor,
-    })
-
-    onSaveBranding?.(DEFAULT_BRANDING_CONFIG)
-    setSavedSuccess(true)
-    setTimeout(() => setSavedSuccess(false), 3000)
+  async function handleRestoreDefaults() {
+    setIsSaving(true)
+    setFormError('')
+    try {
+      await onSaveBranding?.(DEFAULT_BRANDING_CONFIG)
+      setOngName(DEFAULT_BRANDING_CONFIG.ongName)
+      setPrimaryColor(DEFAULT_BRANDING_CONFIG.primaryColor)
+      setIconName(DEFAULT_BRANDING_CONFIG.iconName)
+      setCustomLogoUrl(null)
+      setHeroTitle(DEFAULT_BRANDING_CONFIG.heroTitle)
+      setHeroSubtitle(DEFAULT_BRANDING_CONFIG.heroSubtitle)
+      setPixKey(DEFAULT_BRANDING_CONFIG.pixKey)
+      setCityState(DEFAULT_BRANDING_CONFIG.cityState)
+      applyBrandColor(DEFAULT_BRANDING_CONFIG.primaryColor)
+      applySiteFavicon({
+        customLogoUrl: null,
+        iconName: DEFAULT_BRANDING_CONFIG.iconName,
+        primaryColor: DEFAULT_BRANDING_CONFIG.primaryColor,
+      })
+      setSavedSuccess(true)
+    } catch (err) {
+      setFormError(err?.message || 'Erro ao restaurar personalização padrão.')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+    if (!isValidHexColor(primaryColor)) {
+      setFormError('Informe uma cor hexadecimal válida no formato #RRGGBB (ex.: #047857).')
+      return
+    }
     const cleanName = ongName.trim() || DEFAULT_BRANDING_CONFIG.ongName
-    const cleanColor =
-      primaryColor.trim() || DEFAULT_BRANDING_CONFIG.primaryColor
+    const cleanColor = sanitizeHexColor(primaryColor)
     const cleanTitle = heroTitle.trim() || DEFAULT_BRANDING_CONFIG.heroTitle
     const cleanSub =
       heroSubtitle.trim() || DEFAULT_BRANDING_CONFIG.heroSubtitle
-
-    applyBrandColor(cleanColor)
-    applySiteFavicon({
-      customLogoUrl,
-      iconName,
-      primaryColor: cleanColor,
-    })
-    document.title = cleanName
 
     const nextConfig = {
       id: 'branding-main',
@@ -166,9 +155,23 @@ export function OngBrandingPage({
       cityState: cityState.trim() || DEFAULT_BRANDING_CONFIG.cityState,
     }
 
-    onSaveBranding?.(nextConfig)
-    setSavedSuccess(true)
-    setTimeout(() => setSavedSuccess(false), 3500)
+    setIsSaving(true)
+    setFormError('')
+    try {
+      await onSaveBranding?.(nextConfig)
+      applyBrandColor(cleanColor)
+      applySiteFavicon({
+        customLogoUrl,
+        iconName,
+        primaryColor: cleanColor,
+      })
+      document.title = cleanName
+      setSavedSuccess(true)
+    } catch (err) {
+      setFormError(err?.message || 'Não foi possível salvar a personalização.')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -177,7 +180,7 @@ export function OngBrandingPage({
         <header className="flex h-10 items-center justify-between gap-3">
           <button
             type="button"
-            onClick={onBack}
+            onClick={handleBackWithRevert}
             className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-2xs transition-colors hover:bg-stone-100 active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             <ArrowLeft className="h-4 w-4 text-brand" aria-hidden="true" />
@@ -300,9 +303,9 @@ export function OngBrandingPage({
                   id="custom-brand-color-picker"
                   type="color"
                   value={
-                    /^#[0-9a-fA-F]{6}$/.test(primaryColor)
+                    isValidHexColor(primaryColor)
                       ? primaryColor
-                      : '#047857'
+                      : DEFAULT_BRAND_COLOR
                   }
                   onChange={(e) => handleColorSelect(e.target.value)}
                   className="h-8 w-10 shrink-0 rounded-lg border border-stone-300 bg-white p-0.5 cursor-pointer"
@@ -312,7 +315,7 @@ export function OngBrandingPage({
                   aria-label="Código hexadecimal da cor"
                   value={primaryColor}
                   onChange={(e) => handleColorSelect(e.target.value)}
-                  placeholder="#047857"
+                  placeholder={DEFAULT_BRAND_COLOR}
                   className="min-w-0 flex-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 font-mono text-xs font-semibold text-stone-900 focus:border-brand focus:outline-none"
                 />
               </div>
@@ -514,6 +517,15 @@ export function OngBrandingPage({
               </div>
             </section>
 
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+              >
+                {formError}
+              </div>
+            )}
+
             {savedSuccess && (
               <div
                 role="status"
@@ -529,19 +541,23 @@ export function OngBrandingPage({
             <div className="space-y-2.5">
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                disabled={isSaving}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 <Palette className="h-4 w-4" aria-hidden="true" />
-                <span>Salvar identidade visual da ONG</span>
+                <span>
+                  {isSaving ? 'Salvando...' : 'Salvar identidade visual da ONG'}
+                </span>
               </button>
 
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={handleRestoreDefaults}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-stone-600 hover:bg-stone-100 cursor-pointer"
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-stone-600 hover:bg-stone-100 disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Restaurar padrão VoluntariadPET (#047857)</span>
+                <span>Restaurar padrão VoluntariadPET</span>
               </button>
             </div>
           </form>

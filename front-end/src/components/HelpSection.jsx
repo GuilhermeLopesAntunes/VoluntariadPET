@@ -13,43 +13,19 @@ import {
   QrCode,
   X,
 } from 'lucide-react'
-import {
-  buildBrandingPixInfo,
-  buildRealQrCodeMatrix,
-} from '../data/transparencyData'
+import { buildBrandingPixInfo } from '../data/transparencyData'
 import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
+import { getPixKeyLabel } from '../utils/formatters'
 import { HelpActionItem } from './HelpActionItem'
+import { QrCodeSvg } from './QrCodeSvg'
 
 function PixScannableQrSvg({ payload, beneficiary, className = 'h-44 w-44' }) {
-  const matrix = buildRealQrCodeMatrix(payload)
-  const moduleCount = matrix.length
-  const quietZone = 3
-  const viewBoxSize = moduleCount + quietZone * 2
-
   return (
-    <svg
-      viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
-      shapeRendering="crispEdges"
+    <QrCodeSvg
+      payload={payload}
       className={className}
-      role="img"
-      aria-label={`QR Code Pix oficial da ONG ${beneficiary}`}
-    >
-      <rect width={viewBoxSize} height={viewBoxSize} fill="#ffffff" />
-      {matrix.map((row, rIdx) =>
-        row.map((isDark, cIdx) =>
-          isDark ? (
-            <rect
-              key={`${rIdx}-${cIdx}`}
-              x={cIdx + quietZone}
-              y={rIdx + quietZone}
-              width={1}
-              height={1}
-              fill="#1c1917"
-            />
-          ) : null,
-        ),
-      )}
-    </svg>
+      ariaLabel={`QR Code Pix oficial da ONG ${beneficiary}`}
+    />
   )
 }
 
@@ -68,7 +44,7 @@ const HELP_ITEMS = [
     id: 'doar-pix',
     icon: Heart,
     title: 'Doar via Pix',
-    description: 'CNPJ da ONG',
+    description: 'Chave Pix oficial da ONG',
     iconContainerClass: 'bg-brand-soft text-brand',
     modalDetails:
       '100% da sua doação vai direto para ração e remédios. Sem intermediários, sem taxas bancárias!',
@@ -243,7 +219,7 @@ export function HelpSection({
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5">
                       <div>
                         <span className="block text-[11px] font-medium text-stone-500">
-                          Chave Pix (CNPJ)
+                          Chave Pix ({getPixKeyLabel(pixInfo.pixKeyDisplay)})
                         </span>
                         <span className="font-mono text-sm font-semibold text-stone-900">
                           {pixInfo.pixKeyDisplay}

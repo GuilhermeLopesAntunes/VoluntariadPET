@@ -17,6 +17,8 @@ import {
   X,
 } from 'lucide-react'
 import { formatBrlCurrency } from '../data/transparencyData'
+import { parseBrlAmount } from '../utils/formatters'
+import { compressImageFile } from '../utils/imageCompressor'
 import { ConfirmDialog } from './ConfirmDialog'
 
 const EXPENSE_CATEGORIES = [
@@ -116,6 +118,7 @@ export function LaunchExpensePage({
   const [receiptPhoto, setReceiptPhoto] = useState(null)
   const [formError, setFormError] = useState('')
   const [createdExpense, setCreatedExpense] = useState(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Estado do formulário de Entradas / Doações
   const [editingIncomeId, setEditingIncomeId] = useState(null)
@@ -166,21 +169,28 @@ export function LaunchExpensePage({
     handleLaunchAnotherExpense()
   }
 
-  function handlePhotoChange(event) {
+  async function handlePhotoChange(event) {
     const file = event.target.files?.[0]
+    event.target.value = ''
     if (!file) return
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setReceiptPhoto(reader.result)
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 1200,
+        maxBytes: 200 * 1024,
+      })
+      if (compressed) {
+        setReceiptPhoto(compressed)
+        setFormError('')
       }
+    } catch (err) {
+      setFormError(err?.message || 'Não foi possível processar a imagem do cupom.')
     }
-    reader.readAsDataURL(file)
   }
 
-  function handleSubmitExpense(event) {
+  async function handleSubmitExpense(event) {
     event.preventDefault()
+    if (isSubmitting) return
 
     if (!resolvedMonthId) {
       setFormError('Crie ou selecione um mês de competência antes de lançar.')
@@ -190,14 +200,10 @@ export function LaunchExpensePage({
     const cleanTitle = title.trim()
     const cleanSupplier = supplier.trim()
     const cleanCnpj = supplierCnpj.trim() || 'Não informado'
-    const cleanInvoice =
-      invoiceCode.trim() ||
-      `NF-e #000.${Math.floor(100000 + Math.random() * 899999)}`
+    const cleanInvoice = invoiceCode.trim() || 'Sem NF informada'
     const cleanDestination =
       destination.trim() || 'Animais acolhidos pela ONG'
-    const parsedAmount = Number.parseFloat(
-      String(amountText).replace(/\./g, '').replace(',', '.'),
-    )
+    const parsedAmount = parseBrlAmount(amountText)
 
     if (!cleanTitle) {
       setFormError('Informe a descrição principal da despesa.')
@@ -242,15 +248,22 @@ export function LaunchExpensePage({
           : [`${cleanTitle} — ${formatBrlCurrency(parsedAmount)}`],
     }
 
-    if (editingExpenseId) {
-      onUpdateExpense?.(resolvedMonthId, editingExpenseId, newExpense)
-      setEditingExpenseId(null)
-    } else {
-      onAddExpense?.(resolvedMonthId, newExpense)
-    }
-    setCreatedExpense(newExpense)
+    setIsSubmitting(true)
     setFormError('')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    try {
+      if (editingExpenseId) {
+        await onUpdateExpense?.(resolvedMonthId, editingExpenseId, newExpense)
+        setEditingExpenseId(null)
+      } else {
+        await onAddExpense?.(resolvedMonthId, newExpense)
+      }
+      setCreatedExpense(newExpense)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      setFormError(err?.message || 'Não foi possível salvar a despesa.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   function handleLaunchAnotherExpense() {
@@ -296,8 +309,9 @@ export function LaunchExpensePage({
     setSavedIncomeFeedback(null)
   }
 
-  function handleSubmitIncome(event) {
+  async function handleSubmitIncome(event) {
     event.preventDefault()
+    if (isSubmitting) return
 
     if (!resolvedMonthId) {
       setIncomeError('Crie ou selecione um mês de competência antes de lançar.')
@@ -305,9 +319,7 @@ export function LaunchExpensePage({
     }
 
     const cleanSource = incomeSource.trim()
-    const parsedAmount = Number.parseFloat(
-      String(incomeAmountText).replace(/\./g, '').replace(',', '.'),
-    )
+    const parsedAmount = parseBrlAmount(incomeAmountText)
 
     if (!cleanSource) {
       setIncomeError('Informe a origem da doação ou entrada.')
@@ -327,19 +339,25 @@ export function LaunchExpensePage({
       amount: parsedAmount,
     }
 
-    if (editingIncomeId) {
-      onUpdateIncome?.(resolvedMonthId, editingIncomeId, incomePayload)
-      setEditingIncomeId(null)
-    } else {
-      onAddIncome?.(resolvedMonthId, incomePayload)
-    }
-
-    setSavedIncomeFeedback(incomePayload)
-    setIncomeSource('')
-    setIncomeAmountText('')
-    setIncomeNote('')
+    setIsSubmitting(true)
     setIncomeError('')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    try {
+      if (editingIncomeId) {
+        await onUpdateIncome?.(resolvedMonthId, editingIncomeId, incomePayload)
+        setEditingIncomeId(null)
+      } else {
+        await onAddIncome?.(resolvedMonthId, incomePayload)
+      }
+      setSavedIncomeFeedback(incomePayload)
+      setIncomeSource('')
+      setIncomeAmountText('')
+      setIncomeNote('')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      setIncomeError(err?.message || 'Não foi possível salvar a entrada.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   // Criação de Novo Mês Contábil
@@ -357,6 +375,7 @@ export function LaunchExpensePage({
 
   async function handleCreateNewMonthSubmit(event) {
     event.preventDefault()
+    if (isSubmitting) return
     const cleanCode = newMonthCode.trim()
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(cleanCode)) {
       setNewMonthError('Informe o mês no formato AAAA-MM (ex: 2026-12).')
@@ -368,25 +387,32 @@ export function LaunchExpensePage({
       return
     }
 
-    const parsedPrevBalance = Number.parseFloat(
-      String(newMonthPrevBalance || '0')
-        .replace(/\./g, '')
-        .replace(',', '.'),
-    )
+    const parsedPrevBalance = parseBrlAmount(newMonthPrevBalance || '0')
 
     const { shortLabel, monthLabel } = buildMonthLabels(cleanCode)
-    const created = await onCreateMonth?.({
-      id: cleanCode,
-      shortLabel,
-      monthLabel,
-      previousBalance: Number.isFinite(parsedPrevBalance)
-        ? parsedPrevBalance
-        : 0,
-    })
-
-    setSelectedMonthId(created?.id || cleanCode)
-    setIsNewMonthOpen(false)
+    setIsSubmitting(true)
     setNewMonthError('')
+    try {
+      const created = await onCreateMonth?.({
+        id: cleanCode,
+        shortLabel,
+        monthLabel,
+        previousBalance: Number.isFinite(parsedPrevBalance)
+          ? parsedPrevBalance
+          : 0,
+      })
+
+      if (!created?.id) {
+        setNewMonthError('Não foi possível criar o novo mês. Tente novamente.')
+        return
+      }
+      setSelectedMonthId(created.id)
+      setIsNewMonthOpen(false)
+    } catch (err) {
+      setNewMonthError(err?.message || 'Não foi possível criar o novo mês.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   function handleConfirmPendingDelete() {

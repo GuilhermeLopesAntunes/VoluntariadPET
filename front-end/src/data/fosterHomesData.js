@@ -49,7 +49,7 @@ export const INITIAL_ANIMAL_FORM = {
   size: 'Porte médio',
   weight: '',
   story: '',
-  healthChecklist: ['vermifugado'],
+  healthChecklist: ['Vermifugado(a)'],
 }
 
 export const SUPPLY_SUGGESTIONS = [

@@ -13,7 +13,7 @@ import {
 } from '../data/fosterHomesData'
 import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
-import { BrandLogoIcon } from './OngBrandingPage'
+import { BrandLogoIcon } from './BrandLogoIcon'
 import { WhatsAppInput } from './WhatsAppInput'
 
 const CAPACITY_QUICK_OPTIONS = ['1', '2', '3', '4']

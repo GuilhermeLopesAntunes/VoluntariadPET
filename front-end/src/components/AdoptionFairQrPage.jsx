@@ -34,6 +34,7 @@ export function AdoptionFairQrPage({
   onAdoptedPetsChange,
   baseAnimals: externalBaseAnimals,
   staffName = 'Coordenação VoluntariadPET',
+  onAdoptAnimal,
 }) {
   const [internalPens, setInternalPens] = useState([])
   const [internalAdoptedPets, setInternalAdoptedPets] = useState([])
@@ -407,70 +408,43 @@ export function AdoptionFairQrPage({
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  function handleVisitorAdoptAnimal(pen, penAnimal, adopterInfo) {
-    const protocolNum = String(196 + adoptedPets.length).padStart(4, '0')
-    const protocol = `TERMO-2026-${protocolNum}`
-    const todayFormatted = new Date().toLocaleDateString('pt-BR')
-    const healthText =
-      penAnimal.healthChecklist?.length > 0
-        ? penAnimal.healthChecklist.join(', ')
-        : 'Avaliação veterinária em dia e apto para adoção responsável'
-
-    const newAdopted = {
-      id: createEntityId('adopted'),
-      animalId: penAnimal.animalId,
-      photo: penAnimal.photo,
-      name: penAnimal.name,
-      species: penAnimal.species,
-      sex: penAnimal.sex,
-      size: penAnimal.size,
-      weight: penAnimal.weight ?? '',
-      differentiation: penAnimal.differentiation,
-      penLabel: formatPenTitle(pen),
-      adoptedAt: 'Agora pelo QR Code',
-      term: {
-        protocol,
-        signedAt: `${todayFormatted} · Assinado via QR Code na feira`,
-        adopterName: adopterInfo.adopterName,
-        adopterCpf: adopterInfo.adopterCpf,
-        adopterPhone: adopterInfo.adopterPhone,
-        adopterAddress: adopterInfo.adopterAddress,
-        staffResponsible: staffName,
-        signatureText: adopterInfo.adopterName,
-        signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
-        verificationHash: adopterInfo.verificationHash,
-        healthSummary: healthText,
-        comfortAnswers: adopterInfo.comfortAnswers ?? null,
-      },
+  async function handleVisitorAdoptAnimal(pen, penAnimal, adopterInfo) {
+    if (onAdoptAnimal) {
+      return onAdoptAnimal(pen, penAnimal, adopterInfo)
     }
 
-    setAdoptedPets((prev) => [newAdopted, ...prev])
-    handleRemoveAnimalFromPen(pen.id, penAnimal.id)
+    const savedAdoption = await api.confirmAdoption({
+      animalId: penAnimal.animalId,
+      penId: pen.id,
+      originLocationLabel: formatPenTitle(pen),
+      differentiation: penAnimal.differentiation,
+      adopterName: adopterInfo.adopterName,
+      adopterCpf: adopterInfo.adopterCpf,
+      adopterPhone: adopterInfo.adopterPhone,
+      adopterAddress: adopterInfo.adopterAddress,
+      signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
+      verificationHash: adopterInfo.verificationHash,
+      comfortAnswers: adopterInfo.comfortAnswers ?? null,
+    })
 
-    api
-      .confirmAdoption({
-        animalId: penAnimal.animalId,
-        penId: pen.id,
-        originLocationLabel: formatPenTitle(pen),
-        differentiation: penAnimal.differentiation,
-        adopterName: adopterInfo.adopterName,
-        adopterCpf: adopterInfo.adopterCpf,
-        adopterPhone: adopterInfo.adopterPhone,
-        adopterAddress: adopterInfo.adopterAddress,
-        signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
-        verificationHash: adopterInfo.verificationHash,
-        comfortAnswers: adopterInfo.comfortAnswers ?? null,
-      })
-      .then((savedAdoption) => {
-        if (savedAdoption?.id) {
-          setAdoptedPets((prev) =>
-            prev.map((a) => (a.id === newAdopted.id ? savedAdoption : a)),
-          )
-        }
-      })
-      .catch(() => {})
+    if (savedAdoption?.id) {
+      setAdoptedPets((prev) => [savedAdoption, ...prev])
+    }
+    setPens((prev) =>
+      prev.map((p) =>
+        p.id === pen.id
+          ? {
+              ...p,
+              animals: p.animals.filter(
+                (a) =>
+                  a.id !== penAnimal.id && a.animalId !== penAnimal.animalId,
+              ),
+            }
+          : p,
+      ),
+    )
 
-    return protocol
+    return savedAdoption?.term?.protocol || staffName
   }
 
   if (scannedPen) {

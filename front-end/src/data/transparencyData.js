@@ -1,4 +1,4 @@
-// Dados de Transparência, Prestação de Contas Mensal e Gerador de Pix BR Code (EMV QRCPS-MPM) + QR Code ISO/IEC 18004
+// Gerador de Pix BR Code (EMV QRCPS-MPM) e formatação monetária pt-BR
 
 export const ONG_PIX_CNPJ = '12.345.678/0001-90'
 export const ONG_PIX_KEY_DIGITS = '12345678000190'
@@ -69,24 +69,41 @@ export function buildPixBrCodePayload({
 
 export const ONG_PIX_BR_CODE = buildPixBrCodePayload()
 
-export function buildBrandingPixInfo(branding, { txid = ONG_PIX_TXID, amount = null } = {}) {
+function normalizePixKeyForEmv(displayKey) {
+  const trimmed = String(displayKey ?? '').trim()
+  if (!trimmed) return ONG_PIX_KEY_DIGITS
+  if (trimmed.includes('@')) return trimmed
+  if (/^\+[\d()\s-]+$/.test(trimmed)) {
+    return `+${trimmed.replace(/\D/g, '')}`
+  }
+  if (/^[\d./-]+$/.test(trimmed)) {
+    return trimmed.replace(/\D/g, '')
+  }
+  return trimmed
+}
+
+export function buildBrandingPixInfo(
+  branding,
+  { txid = ONG_PIX_TXID, amount = null } = {},
+) {
   const displayKey = (branding?.pixKey || ONG_PIX_CNPJ).trim()
-  const rawKey = /^[\d./-]+$/.test(displayKey)
-    ? displayKey.replace(/\D/g, '')
-    : displayKey
-  const beneficiary = (branding?.ongName || ONG_PIX_BENEFICIARY)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9 ]/g, '')
-    .trim() || ONG_PIX_BENEFICIARY
-  const cityRaw = (branding?.cityState || ONG_PIX_CITY).split(/[/-]/)[0] || ONG_PIX_CITY
-  const city = cityRaw
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9 ]/g, '')
-    .trim() || ONG_PIX_CITY
+  const rawKey = normalizePixKeyForEmv(displayKey)
+  const beneficiary =
+    (branding?.ongName || ONG_PIX_BENEFICIARY)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9 ]/g, '')
+      .trim() || ONG_PIX_BENEFICIARY
+  const cityRaw =
+    (branding?.cityState || ONG_PIX_CITY).split(/[/-]/)[0] || ONG_PIX_CITY
+  const city =
+    cityRaw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9 ]/g, '')
+      .trim() || ONG_PIX_CITY
 
   return {
     pixKeyDisplay: displayKey,
@@ -100,265 +117,6 @@ export function buildBrandingPixInfo(branding, { txid = ONG_PIX_TXID, amount = n
       amount,
     }),
   }
-}
-
-// Codificador QR Code real ISO/IEC 18004 (Byte mode, Nível L, Versão 5 -> 37x37 módulos)
-// Permite leitura real pela câmera dos aplicativos bancários (Pix QR Code)
-const QR_VERSION = 5
-const QR_SIZE = 37
-const QR_TOTAL_CODEWORDS = 134
-const QR_EC_CODEWORDS = 26
-const QR_DATA_CODEWORDS = QR_TOTAL_CODEWORDS - QR_EC_CODEWORDS // 108 bytes
-const QR_ALIGNMENT_CENTERS = [6, 30]
-
-const GF_EXP = new Uint8Array(512)
-const GF_LOG = new Uint8Array(256)
-
-;(function initGaloisField() {
-  let x = 1
-  for (let i = 0; i < 255; i += 1) {
-    GF_EXP[i] = x
-    GF_LOG[x] = i
-    x <<= 1
-    if (x & 0x100) {
-      x ^= 0x11d
-    }
-  }
-  for (let i = 255; i < 512; i += 1) {
-    GF_EXP[i] = GF_EXP[i - 255]
-  }
-})()
-
-function gfMul(a, b) {
-  if (a === 0 || b === 0) return 0
-  return GF_EXP[GF_LOG[a] + GF_LOG[b]]
-}
-
-function gfPolyMul(p, q) {
-  const out = new Uint8Array(p.length + q.length - 1)
-  for (let j = 0; j < q.length; j += 1) {
-    for (let i = 0; i < p.length; i += 1) {
-      out[i + j] ^= gfMul(p[i], q[j])
-    }
-  }
-  return out
-}
-
-function buildRsGeneratorPoly(degree) {
-  let g = new Uint8Array([1])
-  for (let i = 0; i < degree; i += 1) {
-    g = gfPolyMul(g, new Uint8Array([1, GF_EXP[i]]))
-  }
-  return g
-}
-
-function computeReedSolomonEc(dataBytes, ecLen) {
-  const generator = buildRsGeneratorPoly(ecLen)
-  const msg = new Uint8Array(dataBytes.length + ecLen)
-  msg.set(dataBytes)
-
-  for (let i = 0; i < dataBytes.length; i += 1) {
-    const coef = msg[i]
-    if (coef !== 0) {
-      for (let j = 1; j < generator.length; j += 1) {
-        msg[i + j] ^= gfMul(generator[j], coef)
-      }
-    }
-  }
-
-  return msg.slice(dataBytes.length)
-}
-
-function encodeQrDataCodewords(text) {
-  const utf8 = new TextEncoder().encode(String(text ?? ''))
-  const bits = []
-
-  function pushBits(val, len) {
-    for (let i = len - 1; i >= 0; i -= 1) {
-      bits.push((val >>> i) & 1)
-    }
-  }
-
-  // Modo Byte (0100) + Tamanho em 8 bits (Versão 1-9)
-  pushBits(0b0100, 4)
-  pushBits(utf8.length, 8)
-
-  for (let i = 0; i < utf8.length; i += 1) {
-    pushBits(utf8[i], 8)
-  }
-
-  const maxBits = QR_DATA_CODEWORDS * 8
-  const terminator = Math.min(4, Math.max(0, maxBits - bits.length))
-  pushBits(0, terminator)
-
-  while (bits.length % 8 !== 0) {
-    bits.push(0)
-  }
-
-  const codewords = new Uint8Array(QR_DATA_CODEWORDS)
-  let byteIdx = 0
-  for (let i = 0; i < bits.length && byteIdx < QR_DATA_CODEWORDS; i += 8) {
-    let b = 0
-    for (let bit = 0; bit < 8; bit += 1) {
-      b = (b << 1) | (bits[i + bit] ?? 0)
-    }
-    codewords[byteIdx] = b
-    byteIdx += 1
-  }
-
-  const pads = [0xec, 0x11]
-  let padIdx = 0
-  while (byteIdx < QR_DATA_CODEWORDS) {
-    codewords[byteIdx] = pads[padIdx % 2]
-    padIdx += 1
-    byteIdx += 1
-  }
-
-  return codewords
-}
-
-function computeBchFormatInfo(ecLevelBits, maskPattern) {
-  const data = (ecLevelBits << 3) | maskPattern
-  let d = data << 10
-  const poly = 0b10100110111
-  for (let i = 14; i >= 10; i -= 1) {
-    if ((d >>> i) & 1) {
-      d ^= poly << (i - 10)
-    }
-  }
-  return ((data << 10) | d) ^ 0b101010000010010
-}
-
-export function buildRealQrCodeMatrix(payloadText = ONG_PIX_BR_CODE) {
-  const dataCw = encodeQrDataCodewords(payloadText)
-  const ecCw = computeReedSolomonEc(dataCw, QR_EC_CODEWORDS)
-
-  const allCodewords = new Uint8Array(QR_TOTAL_CODEWORDS)
-  allCodewords.set(dataCw, 0)
-  allCodewords.set(ecCw, dataCw.length)
-
-  const matrix = Array.from({ length: QR_SIZE }, () =>
-    Array(QR_SIZE).fill(false),
-  )
-  const isFunction = Array.from({ length: QR_SIZE }, () =>
-    Array(QR_SIZE).fill(false),
-  )
-
-  function setFunctionModule(r, c, dark) {
-    if (r >= 0 && r < QR_SIZE && c >= 0 && c < QR_SIZE) {
-      matrix[r][c] = Boolean(dark)
-      isFunction[r][c] = true
-    }
-  }
-
-  function placeFinderPattern(top, left) {
-    for (let dr = -1; dr <= 7; dr += 1) {
-      for (let dc = -1; dc <= 7; dc += 1) {
-        const r = top + dr
-        const c = left + dc
-        if (r < 0 || r >= QR_SIZE || c < 0 || c >= QR_SIZE) continue
-        const inOuter =
-          dr >= 0 &&
-          dr <= 6 &&
-          dc >= 0 &&
-          dc <= 6 &&
-          (dr === 0 || dr === 6 || dc === 0 || dc === 6)
-        const inInner = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4
-        setFunctionModule(r, c, inOuter || inInner)
-      }
-    }
-  }
-
-  placeFinderPattern(0, 0)
-  placeFinderPattern(0, QR_SIZE - 7)
-  placeFinderPattern(QR_SIZE - 7, 0)
-
-  // Timing patterns
-  for (let i = 8; i < QR_SIZE - 8; i += 1) {
-    setFunctionModule(6, i, i % 2 === 0)
-    setFunctionModule(i, 6, i % 2 === 0)
-  }
-
-  // Alignment patterns
-  for (const cr of QR_ALIGNMENT_CENTERS) {
-    for (const cc of QR_ALIGNMENT_CENTERS) {
-      if (isFunction[cr][cc]) continue
-      for (let dr = -2; dr <= 2; dr += 1) {
-        for (let dc = -2; dc <= 2; dc += 1) {
-          const dist = Math.max(Math.abs(dr), Math.abs(dc))
-          setFunctionModule(cr + dr, cc + dc, dist === 2 || dist === 0)
-        }
-      }
-    }
-  }
-
-  // Dark module
-  setFunctionModule(4 * QR_VERSION + 9, 8, true)
-
-  // Reserve format info areas
-  for (let i = 0; i <= 8; i += 1) {
-    if (!isFunction[8][i]) setFunctionModule(8, i, false)
-    if (!isFunction[i][8]) setFunctionModule(i, 8, false)
-  }
-  for (let i = 0; i < 8; i += 1) {
-    if (!isFunction[8][QR_SIZE - 1 - i]) {
-      setFunctionModule(8, QR_SIZE - 1 - i, false)
-    }
-    if (!isFunction[QR_SIZE - 1 - i][8]) {
-      setFunctionModule(QR_SIZE - 1 - i, 8, false)
-    }
-  }
-
-  // Place data bits in upward/downward 2-column zig-zag
-  let bitIdx = 0
-  const totalBits = allCodewords.length * 8
-  let upward = true
-
-  for (let right = QR_SIZE - 1; right >= 1; right -= 2) {
-    if (right === 6) right = 5
-    for (let vert = 0; vert < QR_SIZE; vert += 1) {
-      const r = upward ? QR_SIZE - 1 - vert : vert
-      for (let j = 0; j < 2; j += 1) {
-        const c = right - j
-        if (!isFunction[r][c]) {
-          let dark = false
-          if (bitIdx < totalBits) {
-            const byte = allCodewords[bitIdx >>> 3]
-            dark = ((byte >>> (7 - (bitIdx & 7))) & 1) === 1
-            bitIdx += 1
-          }
-          // Mask pattern 0: (r + c) % 2 === 0
-          if ((r + c) % 2 === 0) {
-            dark = !dark
-          }
-          matrix[r][c] = dark
-        }
-      }
-    }
-    upward = !upward
-  }
-
-  // Write Format Information (Level L = 01, Mask 0 = 000)
-  const formatBits = computeBchFormatInfo(0b01, 0)
-
-  for (let i = 0; i <= 5; i += 1) {
-    matrix[8][i] = ((formatBits >>> i) & 1) === 1
-  }
-  matrix[8][7] = ((formatBits >>> 6) & 1) === 1
-  matrix[8][8] = ((formatBits >>> 7) & 1) === 1
-  matrix[7][8] = ((formatBits >>> 8) & 1) === 1
-  for (let i = 9; i < 15; i += 1) {
-    matrix[14 - i][8] = ((formatBits >>> i) & 1) === 1
-  }
-
-  for (let i = 0; i < 8; i += 1) {
-    matrix[8][QR_SIZE - 1 - i] = ((formatBits >>> i) & 1) === 1
-  }
-  for (let i = 8; i < 15; i += 1) {
-    matrix[QR_SIZE - 15 + i][8] = ((formatBits >>> i) & 1) === 1
-  }
-
-  return matrix
 }
 
 export function formatBrlCurrency(value) {

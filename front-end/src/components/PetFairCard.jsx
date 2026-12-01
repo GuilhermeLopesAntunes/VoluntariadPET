@@ -1,4 +1,4 @@
-import { ArrowRight, MapPin, ShieldCheck } from 'lucide-react'
+import { ArrowRight, MapPin, PawPrint, ShieldCheck } from 'lucide-react'
 
 export function PetFairCard({
   photo,
@@ -34,13 +34,17 @@ export function PetFairCard({
           : ''
       }`}
     >
-      <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-stone-100">
-        <img
-          src={photo}
-          alt={`Foto de ${name}`}
-          className="h-full w-full object-cover"
-          loading="lazy"
-        />
+      <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-stone-100 text-stone-400">
+        {photo ? (
+          <img
+            src={photo}
+            alt={`Foto de ${name}`}
+            className="h-full w-full object-cover"
+            loading="lazy"
+          />
+        ) : (
+          <PawPrint className="h-8 w-8" aria-hidden="true" />
+        )}
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">

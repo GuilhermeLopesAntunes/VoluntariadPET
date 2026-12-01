@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, PawPrint } from 'lucide-react'
 import { Header } from './components/Header'
 import { HeroSection } from './components/HeroSection'
 import { HelpSection } from './components/HelpSection'
@@ -19,13 +20,11 @@ import { LaunchExpensePage } from './components/LaunchExpensePage'
 import { TelegramBotConfigPage } from './components/TelegramBotConfigPage'
 import { PublicAdoptionCatalogPage } from './components/PublicAdoptionCatalogPage'
 import { OngBrandingPage } from './components/OngBrandingPage'
+import { ToastBanner } from './components/ToastBanner'
 import { DEFAULT_BRANDING_CONFIG } from './data/brandingData'
 import { INITIAL_STAFF_PROFILE } from './data/staffMenuData'
-import {
-  INITIAL_RESCUED_ANIMALS,
-  createEntityId,
-} from './data/fosterHomesData'
-import { api } from './services/api'
+import { INITIAL_RESCUED_ANIMALS } from './data/fosterHomesData'
+import { api, setUnauthorizedHandler } from './services/api'
 import { applyBrandColor, applySiteFavicon } from './theme'
 
 const LEGACY_STORAGE_KEYS = [
@@ -40,13 +39,46 @@ const LEGACY_STORAGE_KEYS = [
   'voluntariadpet_v1_transparencyReports',
 ]
 
-// Mapa de fotos locais bundladas pelo Vite para os animais semeados pelo DataSeeder do MySQL
+const STAFF_ONLY_VIEWS = new Set([
+  'staff-menu',
+  'register-animal',
+  'launch-expense',
+  'telegram-bot-config',
+  'foster-homes',
+  'fair-qr',
+  'post-adoption-alerts',
+  'ong-branding',
+])
+
 const LOCAL_PHOTO_BY_ANIMAL_ID = new Map(
   INITIAL_RESCUED_ANIMALS.map((a) => [a.id, a.photo]),
 )
 
 const SESSION_STORAGE_AUTH_KEY = 'voluntariadpet_auth_session'
 const SESSION_STORAGE_VIEW_KEY = 'voluntariadpet_active_view'
+
+function hydratePhoto(record) {
+  if (!record) return record
+  const canonicalId = record.animalId || record.id
+  return {
+    ...record,
+    photo: record.photo || LOCAL_PHOTO_BY_ANIMAL_ID.get(canonicalId) || null,
+  }
+}
+
+function hydratePens(pens) {
+  return (Array.isArray(pens) ? pens : []).map((pen) => ({
+    ...pen,
+    animals: (pen.animals ?? []).map(hydratePhoto),
+  }))
+}
+
+function hydrateFosterHomes(homes) {
+  return (Array.isArray(homes) ? homes : []).map((home) => ({
+    ...home,
+    allocatedAnimals: (home.allocatedAnimals ?? []).map(hydratePhoto),
+  }))
+}
 
 function loadAuthSession() {
   if (typeof window === 'undefined') return null
@@ -64,66 +96,43 @@ function loadAuthSession() {
   }
 }
 
+function persistAuthSession(sessionData) {
+  if (typeof window === 'undefined') return
+  try {
+    if (!sessionData) {
+      window.sessionStorage.removeItem(SESSION_STORAGE_AUTH_KEY)
+      return
+    }
+    // Não persiste foto Base64 pesada no sessionStorage (evita QuotaExceededError)
+    const compact = {
+      staffId: sessionData.staffId,
+      name: sessionData.name,
+      roles: sessionData.roles,
+      systemRole: sessionData.systemRole || 'VOLUNTEER',
+      whatsapp: sessionData.whatsapp || '',
+      token: sessionData.token,
+    }
+    window.sessionStorage.setItem(
+      SESSION_STORAGE_AUTH_KEY,
+      JSON.stringify(compact),
+    )
+  } catch {
+    // ignore storage quota error
+  }
+}
+
 function loadActiveView(initialBaiaNumber, hasSession) {
   if (initialBaiaNumber) return 'public-scanned-pen'
   if (typeof window === 'undefined') return 'home'
   try {
     const savedView = window.sessionStorage.getItem(SESSION_STORAGE_VIEW_KEY)
     if (!savedView) return 'home'
-    const staffOnlyViews = new Set([
-      'staff-menu',
-      'register-animal',
-      'launch-expense',
-      'telegram-bot-config',
-      'foster-homes',
-      'fair-qr',
-      'post-adoption-alerts',
-      'ong-branding',
-    ])
-    if (staffOnlyViews.has(savedView) && !hasSession) {
+    if (STAFF_ONLY_VIEWS.has(savedView) && !hasSession) {
       return 'staff-login'
     }
     return savedView
   } catch {
     return 'home'
-  }
-}
-
-async function fetchBackendSnapshot() {
-  const [
-    profileRes,
-    brandingRes,
-    animalsRes,
-    fosterRes,
-    pensRes,
-    adoptionsRes,
-    checkInsRes,
-    sosRes,
-    quotasRes,
-    reportsRes,
-  ] = await Promise.all([
-    api.getStaffProfile().catch(() => null),
-    api.getBrandingConfig().catch(() => null),
-    api.listAnimals().catch(() => []),
-    api.listFosterHomes().catch(() => []),
-    api.listFairPens().catch(() => []),
-    api.listAdoptions().catch(() => []),
-    api.listCheckIns().catch(() => []),
-    api.listSosAlerts().catch(() => []),
-    api.listQuotas().catch(() => []),
-    api.listTransparencyReports().catch(() => []),
-  ])
-  return {
-    profileRes,
-    brandingRes,
-    animalsRes,
-    fosterRes,
-    pensRes,
-    adoptionsRes,
-    checkInsRes,
-    sosRes,
-    quotasRes,
-    reportsRes,
   }
 }
 
@@ -134,6 +143,30 @@ function getInitialBaiaFromUrl() {
   return baiaParam ? baiaParam.trim() : null
 }
 
+async function fetchPublicSnapshot() {
+  const [brandingRes, animalsRes, pensRes, quotasRes, reportsRes] =
+    await Promise.all([
+      api.getBrandingConfig().catch(() => null),
+      api.listAnimals().catch(() => []),
+      api.listFairPens().catch(() => []),
+      api.listQuotas().catch(() => []),
+      api.listTransparencyReports().catch(() => []),
+    ])
+  return { brandingRes, animalsRes, pensRes, quotasRes, reportsRes }
+}
+
+async function fetchStaffSnapshot() {
+  const [meRes, fosterRes, adoptionsRes, checkInsRes, sosRes] =
+    await Promise.all([
+      api.getMyStaffProfile().catch(() => null),
+      api.listFosterHomes().catch(() => []),
+      api.listAdoptions().catch(() => []),
+      api.listCheckIns().catch(() => []),
+      api.listSosAlerts().catch(() => []),
+    ])
+  return { meRes, fosterRes, adoptionsRes, checkInsRes, sosRes }
+}
+
 function App() {
   const initialBaiaNumber = getInitialBaiaFromUrl()
 
@@ -142,6 +175,8 @@ function App() {
     loadActiveView(initialBaiaNumber, Boolean(loadAuthSession())),
   )
   const [activeTab, setActiveTab] = useState('inicio')
+  const [isInitialLoading, setIsInitialLoading] = useState(true)
+  const [toast, setToast] = useState(null)
 
   const [staffProfile, setStaffProfile] = useState(() => {
     const saved = loadAuthSession()
@@ -150,10 +185,11 @@ function App() {
         id: saved.staffId || INITIAL_STAFF_PROFILE.id,
         name: saved.name,
         roles: saved.roles || INITIAL_STAFF_PROFILE.roles,
-        photo: saved.photo ?? null,
+        systemRole: saved.systemRole || 'VOLUNTEER',
+        photo: null,
       }
     }
-    return INITIAL_STAFF_PROFILE
+    return { ...INITIAL_STAFF_PROFILE, systemRole: 'VOLUNTEER' }
   })
   const [sosAlerts, setSosAlerts] = useState([])
   const [recentChecks, setRecentChecks] = useState([])
@@ -168,6 +204,11 @@ function App() {
   const [publicScannedPenNumber, setPublicScannedPenNumber] = useState(
     initialBaiaNumber,
   )
+  const [scannedPenState, setScannedPenState] = useState({
+    loading: Boolean(initialBaiaNumber),
+    pen: null,
+    notFound: false,
+  })
   const [catalogInitialAnimalId, setCatalogInitialAnimalId] = useState(null)
   const [accountabilityReturnView, setAccountabilityReturnView] =
     useState('home')
@@ -176,20 +217,27 @@ function App() {
   const [sponsorshipReturnView, setSponsorshipReturnView] = useState('home')
 
   const isPopStateNavigation = useRef(false)
+  const toastTimerRef = useRef(null)
 
-  const applyBackendSnapshot = useCallback((snapshot) => {
-    const {
-      profileRes,
-      brandingRes,
-      animalsRes,
-      fosterRes,
-      pensRes,
-      adoptionsRes,
-      checkInsRes,
-      sosRes,
-      quotasRes,
-      reportsRes,
-    } = snapshot
+  const showToast = useCallback((message, type = 'success') => {
+    if (!message) return
+    setToast({ message, type })
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current)
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null)
+    }, 4500)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  const applyPublicSnapshot = useCallback((snapshot) => {
+    const { brandingRes, animalsRes, pensRes, quotasRes, reportsRes } = snapshot
 
     if (brandingRes?.ongName) {
       setBranding(brandingRes)
@@ -204,89 +252,95 @@ function App() {
       document.title = brandingRes.ongName
     }
 
-    if (profileRes?.name) {
-      setStaffProfile({
-        id: profileRes.id,
-        name: profileRes.name,
-        roles: profileRes.roles,
-        photo: profileRes.photoUrl ?? null,
-      })
-    }
-
     if (Array.isArray(animalsRes)) {
-      setRescuedAnimals(
-        animalsRes.map((a) => ({
-          ...a,
-          photo: a.photo || LOCAL_PHOTO_BY_ANIMAL_ID.get(a.id) || null,
-        })),
-      )
+      setRescuedAnimals(animalsRes.map(hydratePhoto))
     }
-
-    if (Array.isArray(fosterRes)) {
-      setFosterHomes(
-        fosterRes.map((home) => ({
-          ...home,
-          allocatedAnimals: (home.allocatedAnimals ?? []).map((alloc) => ({
-            ...alloc,
-            photo:
-              alloc.photo ||
-              LOCAL_PHOTO_BY_ANIMAL_ID.get(alloc.animalId || alloc.id) ||
-              null,
-          })),
-        })),
-      )
-    }
-
     if (Array.isArray(pensRes)) {
-      setFairPens(
-        pensRes.map((pen) => ({
-          ...pen,
-          animals: (pen.animals ?? []).map((pa) => ({
-            ...pa,
-            photo:
-              pa.photo ||
-              LOCAL_PHOTO_BY_ANIMAL_ID.get(pa.animalId || pa.id) ||
-              null,
-          })),
-        })),
-      )
+      setFairPens(hydratePens(pensRes))
     }
-
-    if (Array.isArray(adoptionsRes)) {
-      setAdoptedPets(
-        adoptionsRes.map((ad) => ({
-          ...ad,
-          photo:
-            ad.photo ||
-            LOCAL_PHOTO_BY_ANIMAL_ID.get(ad.animalId || ad.id) ||
-            null,
-        })),
-      )
-    }
-
-    if (Array.isArray(checkInsRes)) {
-      setRecentChecks(checkInsRes)
-    }
-
-    if (Array.isArray(sosRes)) {
-      setSosAlerts(sosRes)
-    }
-
     if (Array.isArray(quotasRes)) {
       setSponsorshipQuotas(quotasRes)
     }
-
     if (Array.isArray(reportsRes)) {
       setTransparencyReports(reportsRes)
     }
   }, [])
 
-  const syncFromBackend = useCallback(async () => {
-    const snapshot = await fetchBackendSnapshot()
-    applyBackendSnapshot(snapshot)
-  }, [applyBackendSnapshot])
+  const applyStaffSnapshot = useCallback((snapshot) => {
+    const { meRes, fosterRes, adoptionsRes, checkInsRes, sosRes } = snapshot
 
-  // Limpa qualquer cache antigo de localStorage e busca 100% dos dados do MySQL via API
+    if (meRes?.name) {
+      setStaffProfile({
+        id: meRes.id,
+        name: meRes.name,
+        roles: meRes.roles,
+        systemRole: meRes.systemRole || 'VOLUNTEER',
+        photo: meRes.photoUrl ?? null,
+      })
+      setStaffSession((prev) => {
+        if (!prev) return prev
+        const synced = {
+          ...prev,
+          staffId: meRes.id,
+          name: meRes.name,
+          roles: meRes.roles,
+          systemRole: meRes.systemRole || prev.systemRole || 'VOLUNTEER',
+        }
+        persistAuthSession(synced)
+        return synced
+      })
+    }
+
+    if (Array.isArray(fosterRes)) {
+      setFosterHomes(hydrateFosterHomes(fosterRes))
+    }
+    if (Array.isArray(adoptionsRes)) {
+      setAdoptedPets(adoptionsRes.map(hydratePhoto))
+    }
+    if (Array.isArray(checkInsRes)) {
+      setRecentChecks(checkInsRes)
+    }
+    if (Array.isArray(sosRes)) {
+      setSosAlerts(sosRes)
+    }
+  }, [])
+
+  const syncAllFromBackend = useCallback(
+    async (hasStaffToken) => {
+      const pub = await fetchPublicSnapshot()
+      applyPublicSnapshot(pub)
+      if (hasStaffToken) {
+        const staff = await fetchStaffSnapshot()
+        applyStaffSnapshot(staff)
+      }
+    },
+    [applyPublicSnapshot, applyStaffSnapshot],
+  )
+
+  // Handler global para 401 Unauthorized (sessão expirada ou revogada no back-end)
+  useEffect(() => {
+    setUnauthorizedHandler((msg) => {
+      setStaffSession(null)
+      persistAuthSession(null)
+      setFosterHomes([])
+      setAdoptedPets([])
+      setSosAlerts([])
+      setRecentChecks([])
+      try {
+        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, 'staff-login')
+      } catch {
+        // ignore
+      }
+      setActiveView('staff-login')
+      showToast(
+        msg || 'Sua sessão expirou ou foi encerrada. Faça login novamente.',
+        'error',
+      )
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [showToast])
+
+  // Carga inicial: limpa localStorage legado e carrega dados públicos (+ equipe se autenticado)
   useEffect(() => {
     let cancelled = false
     if (typeof window !== 'undefined') {
@@ -298,28 +352,78 @@ function App() {
         }
       })
     }
-    fetchBackendSnapshot().then((snapshot) => {
-      if (!cancelled) {
-        applyBackendSnapshot(snapshot)
-      }
-    })
+
+    const hasToken = Boolean(loadAuthSession()?.token)
+    fetchPublicSnapshot()
+      .then((pub) => {
+        if (cancelled) return
+        applyPublicSnapshot(pub)
+        if (hasToken) {
+          return fetchStaffSnapshot().then((staff) => {
+            if (!cancelled) applyStaffSnapshot(staff)
+          })
+        }
+        return null
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsInitialLoading(false)
+        }
+      })
+
     return () => {
       cancelled = true
     }
-  }, [applyBackendSnapshot])
+  }, [applyPublicSnapshot, applyStaffSnapshot])
 
-  // Integração com o botão Voltar do celular / navegador (History API) + persistência de view na sessão
+  // Carregamento dedicado para deep-link /?baia=XX
+  useEffect(() => {
+    if (activeView !== 'public-scanned-pen' || !publicScannedPenNumber) return
+    let cancelled = false
+
+    api
+      .getFairPenByNumber(publicScannedPenNumber)
+      .then((pen) => {
+        if (cancelled) return
+        if (pen?.id) {
+          setScannedPenState({
+            loading: false,
+            pen: { ...pen, animals: (pen.animals ?? []).map(hydratePhoto) },
+            notFound: false,
+          })
+        } else {
+          setScannedPenState({ loading: false, pen: null, notFound: true })
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setScannedPenState({ loading: false, pen: null, notFound: true })
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeView, publicScannedPenNumber])
+
+  // Botão Voltar do navegador/celular com guarda estrita de autenticação
   useEffect(() => {
     if (typeof window === 'undefined') return
 
     const initialView = loadActiveView(
       getInitialBaiaFromUrl(),
-      Boolean(loadAuthSession()),
+      Boolean(loadAuthSession()?.token),
     )
     window.history.replaceState({ view: initialView }, '')
 
     function handlePopState(event) {
-      const targetView = event.state?.view || 'home'
+      const requestedView = event.state?.view || 'home'
+      const hasValidSession = Boolean(loadAuthSession()?.token)
+      const targetView =
+        STAFF_ONLY_VIEWS.has(requestedView) && !hasValidSession
+          ? 'staff-login'
+          : requestedView
+
       isPopStateNavigation.current = true
       setActiveView(targetView)
       try {
@@ -337,149 +441,131 @@ function App() {
   }, [])
 
   function navigateToView(nextView) {
+    const guardedView =
+      STAFF_ONLY_VIEWS.has(nextView) && !staffSession?.token
+        ? 'staff-login'
+        : nextView
+
     if (typeof window !== 'undefined') {
       try {
-        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, nextView)
+        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, guardedView)
       } catch {
         // ignore
       }
-      if (!isPopStateNavigation.current && nextView !== activeView) {
-        window.history.pushState({ view: nextView }, '')
+      if (!isPopStateNavigation.current && guardedView !== activeView) {
+        window.history.pushState({ view: guardedView }, '')
       }
     }
     isPopStateNavigation.current = false
-    setActiveView(nextView)
+    setActiveView(guardedView)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  function handleResetDemoData() {
-    if (typeof window !== 'undefined') {
-      LEGACY_STORAGE_KEYS.forEach((key) => {
-        try {
-          window.localStorage.removeItem(key)
-        } catch {
-          // ignore
-        }
-      })
+  async function handleResetDemoData() {
+    try {
+      await api.resetDemoData()
+      await syncAllFromBackend(Boolean(staffSession?.token))
+      showToast('Dados iniciais de demonstração restaurados no MySQL.')
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível restaurar os dados iniciais.',
+        'error',
+      )
+      throw err
     }
-
-    api
-      .resetDemoData()
-      .then(() => syncFromBackend())
-      .catch(() => {})
   }
 
-  // Construção unificada dos animais disponíveis para o Catálogo Público e Home
-  const adoptedAnimalIdSet = new Set(
-    adoptedPets.map((item) => item.animalId || item.id),
-  )
+  // Catálogo público unificado (memoizado)
+  const { catalogAnimals, homeFairPets } = useMemo(() => {
+    const adoptedIdSet = new Set(
+      adoptedPets.map((item) => item.animalId || item.id),
+    )
 
-  // Mapa de animalId -> dados da baia na feira
-  const penByAnimalId = new Map()
-  fairPens.forEach((pen) => {
-    const penTitle = pen.name
-      ? `Cercadinho #${pen.number} • ${pen.name}`
-      : `Cercadinho #${pen.number}`
-    pen.animals.forEach((penAnimal) => {
-      penByAnimalId.set(penAnimal.animalId || penAnimal.id, {
-        pen,
-        penAnimal,
-        penTitle,
+    const fosterByAnimalId = new Map()
+    fosterHomes.forEach((home) => {
+      ;(home.allocatedAnimals ?? []).forEach((alloc) => {
+        fosterByAnimalId.set(alloc.animalId || alloc.id, home)
       })
     })
-  })
 
-  // Mapa de animalId -> Lar Temporário
-  const fosterByAnimalId = new Map()
-  fosterHomes.forEach((home) => {
-    ;(home.allocatedAnimals ?? []).forEach((alloc) => {
-      fosterByAnimalId.set(alloc.animalId || alloc.id, home)
-    })
-  })
+    const catalog = []
+    const seenIds = new Set()
 
-  // Todos os animais disponíveis (não adotados) enriquecidos com localização na feira ou LT
-  const catalogAnimals = []
-  const seenAnimalIds = new Set()
-
-  // 1) Animais presentes nas baias da feira hoje
-  fairPens.forEach((pen) => {
-    const penTitle = pen.name
-      ? `Cercadinho #${pen.number} • ${pen.name}`
-      : `Cercadinho #${pen.number}`
-    pen.animals.forEach((penAnimal) => {
-      const canonicalId = penAnimal.animalId || penAnimal.id
-      if (adoptedAnimalIdSet.has(canonicalId) || seenAnimalIds.has(canonicalId)) {
-        return
-      }
-      seenAnimalIds.add(canonicalId)
-      catalogAnimals.push({
-        id: canonicalId,
-        animalId: canonicalId,
-        penAnimalId: penAnimal.id,
-        photo: penAnimal.photo,
-        name: penAnimal.name,
-        species: penAnimal.species,
-        sex: penAnimal.sex,
-        size: penAnimal.size,
-        weight: penAnimal.weight ?? '',
-        story: penAnimal.story ?? '',
-        healthChecklist: penAnimal.healthChecklist ?? [],
-        differentiation: penAnimal.differentiation ?? '',
-        locationLabel: penTitle,
-        isAtFair: true,
-        pen,
+    fairPens.forEach((pen) => {
+      const penTitle = pen.name
+        ? `Cercadinho #${pen.number} • ${pen.name}`
+        : `Cercadinho #${pen.number}`
+      pen.animals.forEach((penAnimal) => {
+        const canonicalId = penAnimal.animalId || penAnimal.id
+        if (adoptedIdSet.has(canonicalId) || seenIds.has(canonicalId)) return
+        seenIds.add(canonicalId)
+        catalog.push({
+          id: canonicalId,
+          animalId: canonicalId,
+          penAnimalId: penAnimal.id,
+          photo: penAnimal.photo,
+          name: penAnimal.name,
+          species: penAnimal.species,
+          sex: penAnimal.sex,
+          size: penAnimal.size,
+          weight: penAnimal.weight ?? '',
+          story: penAnimal.story ?? '',
+          healthChecklist: penAnimal.healthChecklist ?? [],
+          differentiation: penAnimal.differentiation ?? '',
+          locationLabel: penTitle,
+          isAtFair: true,
+          pen,
+        })
       })
     })
-  })
 
-  // 2) Animais da base resgatada que estão em Lar Temporário (fora das baias da feira)
-  rescuedAnimals.forEach((basePet) => {
-    if (adoptedAnimalIdSet.has(basePet.id) || seenAnimalIds.has(basePet.id)) {
-      return
-    }
-    seenAnimalIds.add(basePet.id)
-    const allocatedHome = fosterByAnimalId.get(basePet.id)
-    const locationLabel = allocatedHome
-      ? `${allocatedHome.name} (${allocatedHome.neighborhood})`
-      : 'Acolhido em Lar Temporário da ONG'
+    rescuedAnimals.forEach((basePet) => {
+      if (adoptedIdSet.has(basePet.id) || seenIds.has(basePet.id)) return
+      seenIds.add(basePet.id)
+      const allocatedHome = fosterByAnimalId.get(basePet.id)
+      const locationLabel = allocatedHome
+        ? `${allocatedHome.name} (${allocatedHome.neighborhood})`
+        : 'Acolhido em Lar Temporário da ONG'
 
-    catalogAnimals.push({
-      id: basePet.id,
-      animalId: basePet.id,
-      photo: basePet.photo ?? null,
-      name: basePet.name,
-      species: basePet.species,
-      sex: basePet.sex,
-      size: basePet.size,
-      weight: basePet.weight ?? '',
-      story: basePet.story ?? '',
-      healthChecklist: basePet.healthChecklist ?? [],
-      differentiation: '',
-      locationLabel,
-      isAtFair: false,
-      pen: null,
+      catalog.push({
+        id: basePet.id,
+        animalId: basePet.id,
+        photo: basePet.photo ?? null,
+        name: basePet.name,
+        species: basePet.species,
+        sex: basePet.sex,
+        size: basePet.size,
+        weight: basePet.weight ?? '',
+        story: basePet.story ?? '',
+        healthChecklist: basePet.healthChecklist ?? [],
+        differentiation: '',
+        locationLabel,
+        isAtFair: false,
+        pen: null,
+      })
     })
-  })
 
-  // Animais que estão nas baias da feira hoje para exibir na vitrine da Home
-  const homeFairPets = catalogAnimals
-    .filter((animal) => animal.isAtFair)
-    .map((animal) => ({
-      id: animal.id,
-      animalId: animal.animalId,
-      photo: animal.photo,
-      name: animal.name,
-      age: animal.weight || animal.size || animal.species,
-      sex: animal.sex,
-      extraInfo:
-        animal.healthChecklist?.length > 0
-          ? animal.healthChecklist.slice(0, 2).join(' · ')
-          : animal.differentiation || 'Avaliação veterinária em dia',
-      fairLocation: animal.differentiation
-        ? `${animal.locationLabel} (${animal.differentiation})`
-        : animal.locationLabel,
-      catalogRecord: animal,
-    }))
+    const fairCards = catalog
+      .filter((animal) => animal.isAtFair)
+      .map((animal) => ({
+        id: animal.id,
+        animalId: animal.animalId,
+        photo: animal.photo,
+        name: animal.name,
+        age: animal.weight || animal.size || animal.species,
+        sex: animal.sex,
+        extraInfo:
+          animal.healthChecklist?.length > 0
+            ? animal.healthChecklist.slice(0, 2).join(' · ')
+            : animal.differentiation || 'Avaliação veterinária em dia',
+        fairLocation: animal.differentiation
+          ? `${animal.locationLabel} (${animal.differentiation})`
+          : animal.locationLabel,
+        catalogRecord: animal,
+      }))
+
+    return { catalogAnimals: catalog, homeFairPets: fairCards }
+  }, [adoptedPets, fairPens, fosterHomes, rescuedAnimals])
 
   function scrollToSection(sectionId) {
     const element = document.getElementById(sectionId)
@@ -515,86 +601,78 @@ function App() {
   }
 
   function handleOpenStaffArea() {
-    navigateToView(staffSession ? 'staff-menu' : 'staff-login')
+    navigateToView(staffSession?.token ? 'staff-menu' : 'staff-login')
   }
 
-  function handleStaffLoginSuccess(sessionData) {
+  async function handleStaffLoginSuccess(sessionData) {
     setStaffSession(sessionData)
-    if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage.setItem(
-          SESSION_STORAGE_AUTH_KEY,
-          JSON.stringify(sessionData),
-        )
-      } catch {
-        // ignore
-      }
-    }
+    persistAuthSession(sessionData)
     if (sessionData?.name) {
-      setStaffProfile((prev) => ({
-        ...prev,
-        id: sessionData.staffId || prev.id,
+      setStaffProfile({
+        id: sessionData.staffId || INITIAL_STAFF_PROFILE.id,
         name: sessionData.name,
-        roles: sessionData.roles || prev.roles,
-        photo: sessionData.photo ?? prev.photo,
-      }))
+        roles: sessionData.roles || INITIAL_STAFF_PROFILE.roles,
+        systemRole: sessionData.systemRole || 'VOLUNTEER',
+        photo: sessionData.photo ?? null,
+      })
     }
     navigateToView('staff-menu')
+    const staffSnap = await fetchStaffSnapshot()
+    applyStaffSnapshot(staffSnap)
   }
 
-  function handleUpdateStaffProfile(nextProfile) {
-    setStaffProfile(nextProfile)
-    if (staffSession) {
-      const updatedSession = {
-        ...staffSession,
+  async function handleUpdateStaffProfile(nextProfile) {
+    try {
+      const saved = await api.updateStaffProfile(nextProfile.id, {
         name: nextProfile.name,
         roles: nextProfile.roles,
-        photo: nextProfile.photo,
-      }
-      setStaffSession(updatedSession)
-      if (typeof window !== 'undefined') {
-        try {
-          window.sessionStorage.setItem(
-            SESSION_STORAGE_AUTH_KEY,
-            JSON.stringify(updatedSession),
-          )
-        } catch {
-          // ignore
-        }
-      }
-    }
-    api
-      .updateStaffProfile(nextProfile.id || 'staff-admin', {
-        name: nextProfile.name,
-        roles: nextProfile.roles,
-        photoUrl: nextProfile.photo,
+        photoUrl: nextProfile.photo === null ? '' : nextProfile.photo,
       })
-      .catch(() => {})
+      const resolved = {
+        id: saved?.id || nextProfile.id,
+        name: saved?.name || nextProfile.name,
+        roles: saved?.roles || nextProfile.roles,
+        systemRole: saved?.systemRole || staffProfile.systemRole,
+        photo: saved?.photoUrl ?? nextProfile.photo ?? null,
+      }
+      setStaffProfile(resolved)
+      if (staffSession) {
+        const updatedSession = {
+          ...staffSession,
+          name: resolved.name,
+          roles: resolved.roles,
+          systemRole: resolved.systemRole,
+        }
+        setStaffSession(updatedSession)
+        persistAuthSession(updatedSession)
+      }
+      showToast('Perfil atualizado com sucesso.')
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível atualizar seu perfil.',
+        'error',
+      )
+      throw err
+    }
   }
 
   function handleStaffLogout() {
     setStaffSession(null)
+    persistAuthSession(null)
+    setFosterHomes([])
+    setAdoptedPets([])
+    setSosAlerts([])
+    setRecentChecks([])
     if (typeof window !== 'undefined') {
       try {
-        window.sessionStorage.removeItem(SESSION_STORAGE_AUTH_KEY)
         window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, 'home')
       } catch {
         // ignore
       }
+      window.history.replaceState({ view: 'home' }, '')
     }
-    navigateToView('home')
-  }
-
-  function handleOpenFosterHomes() {
-    navigateToView('foster-homes')
-  }
-
-  function handleOpenFairQr() {
-    navigateToView('fair-qr')
-  }
-
-  function handleOpenPostAdoptionAlerts() {
-    navigateToView('post-adoption-alerts')
+    setActiveView('home')
+    setActiveTab('inicio')
   }
 
   function handleOpenAccountability(returnView = 'home') {
@@ -622,123 +700,116 @@ function App() {
     }
   }
 
-  function handleAddPetCheckIn(newCheck) {
-    setRecentChecks((prev) => [newCheck, ...prev])
-    api
-      .createCheckIn({
+  async function handleAddPetCheckIn(newCheck) {
+    try {
+      const saved = await api.createCheckIn({
         petName: newCheck.petName,
         tutorName: newCheck.tutorName,
         adoptionDay: newCheck.adoptionDay,
         statusBadge: newCheck.statusBadge,
         isAttention: Boolean(newCheck.isAttention),
-        highlights: [],
+        highlights: Array.isArray(newCheck.highlights)
+          ? newCheck.highlights
+          : [],
         photo: newCheck.photo,
         note: newCheck.note,
       })
-      .then((saved) => {
-        if (saved?.id) {
-          setRecentChecks((prev) =>
-            prev.map((c) => (c.id === newCheck.id ? saved : c)),
-          )
-        }
-      })
-      .catch(() => {})
+      if (saved?.id) {
+        setRecentChecks((prev) => [saved, ...prev])
+      }
+      showToast('Check-in enviado para a equipe da ONG!')
+      return saved
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível enviar o check-in.', 'error')
+      throw err
+    }
   }
 
-  function handleAddRealSosAlert(newSos) {
-    const cleanDigits = String(newSos.phoneDisplay ?? '').replace(/\D/g, '')
-    const whatsappNumber = cleanDigits.startsWith('55')
-      ? cleanDigits
-      : `55${cleanDigits}`
-
-    const createdAlert = {
-      id: `sos-${Date.now()}`,
-      petName: newSos.petName,
-      petInfo: 'Adotado recentemente · SOS Pré-Devolução',
-      adoptionDay: newSos.adoptionDay || 3,
-      tutorName: newSos.tutorName,
-      phoneDisplay: newSos.phoneDisplay,
-      whatsappNumber,
-      reason: newSos.reason,
-      reportedAt: 'Agora mesmo',
-    }
-    setSosAlerts((prev) => [createdAlert, ...prev])
-
-    api
-      .createSosAlert({
+  async function handleAddRealSosAlert(newSos) {
+    try {
+      const saved = await api.createSosAlert({
         petName: newSos.petName,
         tutorName: newSos.tutorName,
         phoneDisplay: newSos.phoneDisplay,
         adoptionDay: newSos.adoptionDay || 3,
-        crisisCategory: 'SOS Pré-Devolução',
+        crisisCategory: newSos.crisisCategory || 'SOS Pré-Devolução',
         reason: newSos.reason,
-        triedAutomatedGuidance: true,
+        triedAutomatedGuidance: Boolean(newSos.triedAutomatedGuidance),
       })
-      .then((saved) => {
-        if (saved?.id) {
-          setSosAlerts((prev) =>
-            prev.map((a) => (a.id === createdAlert.id ? saved : a)),
-          )
-        }
-      })
-      .catch(() => {})
-  }
-
-  function handleResolveSosAlert(alertId) {
-    const targetAlert = sosAlerts.find((item) => item.id === alertId)
-    setSosAlerts((prev) => prev.filter((item) => item.id !== alertId))
-
-    if (targetAlert) {
-      const resolvedCheckRecord = {
-        id: `check-resolved-${Date.now()}`,
-        petName: targetAlert.petName,
-        tutorName: targetAlert.tutorName,
-        adoptionDay: targetAlert.adoptionDay,
-        note: `Caso SOS acolhido e resolvido pela equipe (${targetAlert.reason})`,
-        sentAt: 'Acolhido agora mesmo',
+      if (saved?.id) {
+        setSosAlerts((prev) => [saved, ...prev])
       }
-      setRecentChecks((prev) => [resolvedCheckRecord, ...prev])
+      showToast('Alerta SOS enviado! A equipe entrará em contato em breve.')
+      return saved
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível enviar o alerta SOS.', 'error')
+      throw err
     }
+  }
 
-    api
-      .resolveSosAlert(alertId)
-      .then(() => {
-        api
-          .listCheckIns()
-          .then((list) => {
-            if (Array.isArray(list)) setRecentChecks(list)
-          })
-          .catch(() => {})
+  async function handleResolveSosAlert(alertId) {
+    try {
+      await api.resolveSosAlert(alertId)
+      setSosAlerts((prev) => prev.filter((item) => item.id !== alertId))
+      const list = await api.listCheckIns().catch(() => null)
+      if (Array.isArray(list)) setRecentChecks(list)
+      showToast('Alerta SOS marcado como acolhido.')
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível resolver o alerta SOS.',
+        'error',
+      )
+    }
+  }
+
+  async function handleDeleteSosAlert(alertId) {
+    try {
+      await api.deleteSosAlert(alertId)
+      setSosAlerts((prev) => prev.filter((item) => item.id !== alertId))
+      showToast('Alerta SOS excluído.')
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível excluir o alerta SOS.',
+        'error',
+      )
+    }
+  }
+
+  async function handleDeleteCheckIn(checkInId) {
+    try {
+      await api.deleteCheckIn(checkInId)
+      setRecentChecks((prev) => prev.filter((item) => item.id !== checkInId))
+      showToast('Check-in excluído.')
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível excluir o check-in.', 'error')
+    }
+  }
+
+  async function handleRegisterFosterHome(newHome) {
+    try {
+      const saved = await api.createFosterHome({
+        name: newHome.name,
+        volunteerName: newHome.volunteerName,
+        neighborhood: newHome.neighborhood,
+        capacity: newHome.capacity,
+        isSpecial: newHome.isSpecial,
+        tags: newHome.tags,
+        phoneDisplay: newHome.phoneDisplay,
+        whatsappNumber: newHome.whatsappNumber,
+        notes: newHome.notes,
       })
-      .catch(() => {})
-  }
-
-  function handleDeleteSosAlert(alertId) {
-    setSosAlerts((prev) => prev.filter((item) => item.id !== alertId))
-    api.deleteSosAlert(alertId).catch(() => {})
-  }
-
-  function handleDeleteCheckIn(checkInId) {
-    setRecentChecks((prev) => prev.filter((item) => item.id !== checkInId))
-    api.deleteCheckIn(checkInId).catch(() => {})
-  }
-
-  function handleOpenBecomeFoster() {
-    navigateToView('become-foster')
-  }
-
-  function handleRegisterFosterHome(newHome) {
-    setFosterHomes((prev) => [newHome, ...prev])
-    api
-      .createFosterHome(newHome)
-      .then((saved) => {
-        if (saved?.id) {
-          setFosterHomes((prev) =>
-            prev.map((h) => (h.id === newHome.id ? saved : h)),
-          )
-        }
-      })
-      .catch(() => {})
+      if (saved?.id) {
+        setFosterHomes((prev) => [hydrateFosterHomes([saved])[0], ...prev])
+      }
+      showToast('Lar Temporário cadastrado com sucesso!')
+      return saved
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível cadastrar o Lar Temporário.',
+        'error',
+      )
+      throw err
+    }
   }
 
   function handleOpenSponsorshipQuotas(returnView = 'home') {
@@ -753,323 +824,243 @@ function App() {
     }
   }
 
-  // Ao apadrinhar uma cota, atualiza a cota E registra a entrada na Transparência (mês atual)
-  function handleSponsorQuota(quotaId, sponsorRecord) {
-    const targetQuota = sponsorshipQuotas.find((q) => q.id === quotaId)
-    const donatedAmount = targetQuota
-      ? targetQuota.quotaValue * sponsorRecord.quantity
-      : 0
-
-    setSponsorshipQuotas((prev) =>
-      prev.map((quota) => {
-        if (quota.id !== quotaId) return quota
-        return {
-          ...quota,
-          sponsoredQuotas: quota.sponsoredQuotas + sponsorRecord.quantity,
-          sponsors: [sponsorRecord, ...(quota.sponsors ?? [])],
-        }
-      }),
-    )
-
-    if (targetQuota && donatedAmount > 0) {
-      const newIncomeEntry = {
-        id: `inc-cota-${Date.now()}`,
-        date: 'Hoje',
-        source: `Apadrinhamento: ${sponsorRecord.quantity}x ${targetQuota.title} (${sponsorRecord.name})`,
-        note: `${sponsorRecord.frequency} · Conta CNPJ · Taxa R$ 0,00`,
-        amount: donatedAmount,
-      }
-
-      setTransparencyReports((prev) =>
-        prev.map((rep, index) => {
-          if (index !== 0) return rep
-          const nextTotalIncome = rep.summary.totalIncome + donatedAmount
-          const nextCurrentBalance =
-            rep.summary.previousBalance +
-            nextTotalIncome -
-            rep.summary.totalExpenses
-          return {
-            ...rep,
-            updatedAt: 'Atualizado agora mesmo',
-            summary: {
-              ...rep.summary,
-              totalIncome: nextTotalIncome,
-              currentBalance: nextCurrentBalance,
-              donorsCount: rep.summary.donorsCount + 1,
-            },
-            recentIncomes: [newIncomeEntry, ...rep.recentIncomes],
-          }
-        }),
-      )
-    }
-
-    api
-      .sponsorQuota(quotaId, {
+  async function handleSponsorQuota(quotaId, sponsorRecord) {
+    try {
+      const savedQuota = await api.sponsorQuota(quotaId, {
         name: sponsorRecord.name,
         phone: sponsorRecord.phone,
         quantity: sponsorRecord.quantity,
         frequency: sponsorRecord.frequency,
       })
-      .then((savedQuota) => {
-        if (savedQuota?.id) {
-          setSponsorshipQuotas((prev) =>
-            prev.map((q) => (q.id === savedQuota.id ? savedQuota : q)),
-          )
-        }
-        api
-          .listTransparencyReports()
-          .then((reps) => {
-            if (Array.isArray(reps) && reps.length > 0) {
-              setTransparencyReports(reps)
-            }
-          })
-          .catch(() => {})
-      })
-      .catch(() => {})
-  }
-
-  function handleCreateQuota(newQuota) {
-    setSponsorshipQuotas((prev) => [newQuota, ...prev])
-    api
-      .createQuota(newQuota)
-      .then((saved) => {
-        if (saved?.id) {
-          setSponsorshipQuotas((prev) =>
-            prev.map((q) => (q.id === newQuota.id ? saved : q)),
-          )
-        }
-      })
-      .catch(() => {})
-  }
-
-  function handleUpdateQuota(quotaId, updatedQuota) {
-    setSponsorshipQuotas((prev) =>
-      prev.map((q) => (q.id === quotaId ? { ...q, ...updatedQuota } : q)),
-    )
-    api
-      .updateQuota(quotaId, updatedQuota)
-      .then((saved) => {
-        if (saved?.id) {
-          setSponsorshipQuotas((prev) =>
-            prev.map((q) => (q.id === saved.id ? saved : q)),
-          )
-        }
-      })
-      .catch(() => {})
-  }
-
-  function handleDeleteQuota(quotaId) {
-    setSponsorshipQuotas((prev) => prev.filter((q) => q.id !== quotaId))
-    api.deleteQuota(quotaId).catch(() => {})
-  }
-
-  function handleOpenRegisterAnimal() {
-    navigateToView('register-animal')
-  }
-
-  function handleRegisterRescuedAnimal(newAnimal) {
-    setRescuedAnimals((prev) => [newAnimal, ...prev])
-    api
-      .createAnimal(newAnimal)
-      .then((saved) => {
-        if (saved?.id) {
-          setRescuedAnimals((prev) =>
-            prev.map((a) => (a.id === newAnimal.id ? saved : a)),
-          )
-        }
-      })
-      .catch(() => {})
-  }
-
-  function handleUpdateRescuedAnimal(animalId, updatedAnimal) {
-    setRescuedAnimals((prev) =>
-      prev.map((a) => (a.id === animalId ? { ...a, ...updatedAnimal } : a)),
-    )
-    setFairPens((prev) =>
-      prev.map((pen) => ({
-        ...pen,
-        animals: pen.animals.map((pa) =>
-          pa.animalId === animalId || pa.id === animalId
-            ? {
-                ...pa,
-                name: updatedAnimal.name,
-                species: updatedAnimal.species,
-                sex: updatedAnimal.sex,
-                size: updatedAnimal.size,
-                weight: updatedAnimal.weight,
-                photo: updatedAnimal.photo,
-                story: updatedAnimal.story,
-                healthChecklist: updatedAnimal.healthChecklist,
-              }
-            : pa,
-        ),
-      })),
-    )
-    api
-      .updateAnimal(animalId, updatedAnimal)
-      .then((saved) => {
-        if (saved?.id) {
-          setRescuedAnimals((prev) =>
-            prev.map((a) =>
-              a.id === saved.id
-                ? {
-                    ...saved,
-                    photo:
-                      saved.photo ||
-                      LOCAL_PHOTO_BY_ANIMAL_ID.get(saved.id) ||
-                      null,
-                  }
-                : a,
-            ),
-          )
-        }
-      })
-      .catch(() => {})
-  }
-
-  function handleDeleteRescuedAnimal(animalId) {
-    setRescuedAnimals((prev) => prev.filter((a) => a.id !== animalId))
-    setFairPens((prev) =>
-      prev.map((pen) => ({
-        ...pen,
-        animals: pen.animals.filter(
-          (pa) => pa.animalId !== animalId && pa.id !== animalId,
-        ),
-      })),
-    )
-    setFosterHomes((prev) =>
-      prev.map((home) => {
-        const currentAlloc = home.allocatedAnimals ?? []
-        const hasPet = currentAlloc.some(
-          (item) => item.animalId === animalId || item.id === animalId,
+      if (savedQuota?.id) {
+        setSponsorshipQuotas((prev) =>
+          prev.map((q) => (q.id === savedQuota.id ? savedQuota : q)),
         )
-        if (!hasPet) return home
-        return {
-          ...home,
-          occupied: Math.max(0, home.occupied - 1),
-          allocatedAnimals: currentAlloc.filter(
-            (item) => item.animalId !== animalId && item.id !== animalId,
-          ),
-        }
-      }),
-    )
-    api.deleteAnimal(animalId).catch(() => {})
-  }
-
-  function handleOpenLaunchExpense() {
-    navigateToView('launch-expense')
-  }
-
-  function handleOpenTelegramBotConfig() {
-    navigateToView('telegram-bot-config')
-  }
-
-  function handleOpenBranding() {
-    navigateToView('ong-branding')
-  }
-
-  function handleSaveBranding(nextBranding) {
-    setBranding(nextBranding)
-    if (nextBranding?.primaryColor) {
-      applyBrandColor(nextBranding.primaryColor)
+      }
+      const reps = await api.listTransparencyReports().catch(() => null)
+      if (Array.isArray(reps)) {
+        setTransparencyReports(reps)
+      }
+      showToast('Apadrinhamento registrado com sucesso!')
+      return savedQuota
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível registrar o apadrinhamento.',
+        'error',
+      )
+      throw err
     }
-    applySiteFavicon({
-      customLogoUrl: nextBranding?.customLogoUrl,
-      iconName: nextBranding?.iconName,
-      primaryColor: nextBranding?.primaryColor,
-    })
-    if (nextBranding?.ongName) {
-      document.title = nextBranding.ongName
+  }
+
+  async function handleCreateQuota(newQuota) {
+    try {
+      const saved = await api.createQuota(newQuota)
+      if (saved?.id) {
+        setSponsorshipQuotas((prev) => [saved, ...prev])
+      }
+      showToast('Campanha de apadrinhamento criada!')
+      return saved
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível criar a campanha.', 'error')
+      throw err
     }
-    api
-      .updateBrandingConfig(nextBranding)
-      .then((saved) => {
-        if (saved?.ongName) {
-          setBranding(saved)
-        }
+  }
+
+  async function handleUpdateQuota(quotaId, updatedQuota) {
+    try {
+      const saved = await api.updateQuota(quotaId, updatedQuota)
+      if (saved?.id) {
+        setSponsorshipQuotas((prev) =>
+          prev.map((q) => (q.id === saved.id ? saved : q)),
+        )
+      }
+      showToast('Campanha atualizada com sucesso!')
+      return saved
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível atualizar a campanha.',
+        'error',
+      )
+      throw err
+    }
+  }
+
+  async function handleDeleteQuota(quotaId) {
+    try {
+      await api.deleteQuota(quotaId)
+      setSponsorshipQuotas((prev) => prev.filter((q) => q.id !== quotaId))
+      showToast('Campanha excluída.')
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível excluir a campanha.', 'error')
+    }
+  }
+
+  async function handleRegisterRescuedAnimal(newAnimal) {
+    try {
+      const saved = await api.createAnimal({
+        name: newAnimal.name,
+        species: newAnimal.species,
+        sex: newAnimal.sex,
+        size: newAnimal.size,
+        weight: newAnimal.weight,
+        photo: newAnimal.photo,
+        story: newAnimal.story,
+        healthChecklist: newAnimal.healthChecklist,
       })
-      .catch(() => {})
+      if (saved?.id) {
+        setRescuedAnimals((prev) => [hydratePhoto(saved), ...prev])
+      }
+      showToast('Animal resgatado cadastrado no MySQL!')
+      return saved
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível cadastrar o animal resgatado.',
+        'error',
+      )
+      throw err
+    }
   }
 
-  function handleAddExpenseToReport(
+  async function handleUpdateRescuedAnimal(animalId, updatedAnimal) {
+    try {
+      // Evita salvar URL efêmera do build Vite (/assets/...) no MySQL
+      const safePhoto =
+        typeof updatedAnimal.photo === 'string' &&
+        updatedAnimal.photo.startsWith('/assets/')
+          ? null
+          : updatedAnimal.photo
+
+      const saved = await api.updateAnimal(animalId, {
+        ...updatedAnimal,
+        photo: safePhoto,
+      })
+      const hydrated = hydratePhoto(saved)
+      setRescuedAnimals((prev) =>
+        prev.map((a) => (a.id === hydrated.id ? hydrated : a)),
+      )
+      setFairPens((prev) =>
+        prev.map((pen) => ({
+          ...pen,
+          animals: pen.animals.map((pa) =>
+            pa.animalId === animalId || pa.id === animalId
+              ? {
+                  ...pa,
+                  name: hydrated.name,
+                  species: hydrated.species,
+                  sex: hydrated.sex,
+                  size: hydrated.size,
+                  weight: hydrated.weight,
+                  photo: hydrated.photo,
+                  story: hydrated.story,
+                  healthChecklist: hydrated.healthChecklist,
+                }
+              : pa,
+          ),
+        })),
+      )
+      showToast('Cadastro do animal atualizado!')
+      return hydrated
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível atualizar o animal.', 'error')
+      throw err
+    }
+  }
+
+  async function handleDeleteRescuedAnimal(animalId) {
+    try {
+      await api.deleteAnimal(animalId)
+      setRescuedAnimals((prev) => prev.filter((a) => a.id !== animalId))
+      setFairPens((prev) =>
+        prev.map((pen) => ({
+          ...pen,
+          animals: pen.animals.filter(
+            (pa) => pa.animalId !== animalId && pa.id !== animalId,
+          ),
+        })),
+      )
+      setFosterHomes((prev) =>
+        prev.map((home) => {
+          const currentAlloc = home.allocatedAnimals ?? []
+          const hasPet = currentAlloc.some(
+            (item) => item.animalId === animalId || item.id === animalId,
+          )
+          if (!hasPet) return home
+          return {
+            ...home,
+            occupied: Math.max(0, home.occupied - 1),
+            allocatedAnimals: currentAlloc.filter(
+              (item) => item.animalId !== animalId && item.id !== animalId,
+            ),
+          }
+        }),
+      )
+      showToast('Animal removido da base da ONG.')
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível excluir o animal.', 'error')
+    }
+  }
+
+  async function handleSaveBranding(nextBranding) {
+    try {
+      const saved = await api.updateBrandingConfig(nextBranding)
+      const resolved = saved?.ongName ? saved : nextBranding
+      setBranding(resolved)
+      if (resolved?.primaryColor) {
+        applyBrandColor(resolved.primaryColor)
+      }
+      applySiteFavicon({
+        customLogoUrl: resolved?.customLogoUrl,
+        iconName: resolved?.iconName,
+        primaryColor: resolved?.primaryColor,
+      })
+      if (resolved?.ongName) {
+        document.title = resolved.ongName
+      }
+      showToast('Identidade visual da ONG salva!')
+      return resolved
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível salvar a personalização da ONG.',
+        'error',
+      )
+      throw err
+    }
+  }
+
+  async function handleAddExpenseToReport(
     monthId,
     newExpense,
     isTelegramSimulation = false,
   ) {
-    setTransparencyReports((prev) =>
-      prev.map((rep) => {
-        if (rep.id !== monthId) return rep
-        const nextTotalExpenses = rep.summary.totalExpenses + newExpense.amount
-        const nextCurrentBalance = Math.max(
-          0,
-          rep.summary.previousBalance +
-            rep.summary.totalIncome -
-            nextTotalExpenses,
+    try {
+      const updatedReport = isTelegramSimulation
+        ? await api.simulateTelegramOcr()
+        : await api.launchExpense({
+            monthId,
+            date: newExpense.date,
+            categoryKey: newExpense.categoryKey,
+            title: newExpense.title,
+            supplier: newExpense.supplier,
+            supplierCnpj: newExpense.supplierCnpj,
+            invoiceCode: newExpense.invoiceCode,
+            destination: newExpense.destination,
+            amount: newExpense.amount,
+            verifiedBy: newExpense.verifiedBy,
+            receiptPhoto: newExpense.receiptPhoto,
+            receiptItems: newExpense.receiptItems,
+            sourceChannel: 'ADMIN_MANUAL',
+          })
+      if (updatedReport?.id) {
+        setTransparencyReports((prev) =>
+          prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
         )
-
-        const allocIdPrefix =
-          newExpense.categoryKey === 'racao'
-            ? 'alloc-racao'
-            : newExpense.categoryKey === 'medicamentos'
-              ? 'alloc-vet'
-              : 'alloc-castracao'
-
-        const updatedBreakdown = rep.allocationBreakdown.map((alloc) => {
-          const nextAmount = alloc.id.startsWith(allocIdPrefix)
-            ? alloc.amount + newExpense.amount
-            : alloc.amount
-          const nextPercent =
-            nextTotalExpenses > 0
-              ? Math.round((nextAmount / nextTotalExpenses) * 100)
-              : alloc.percentage
-          return {
-            ...alloc,
-            amount: nextAmount,
-            percentage: nextPercent,
-          }
-        })
-
-        return {
-          ...rep,
-          updatedAt: 'Atualizado agora mesmo',
-          summary: {
-            ...rep.summary,
-            totalExpenses: nextTotalExpenses,
-            currentBalance: nextCurrentBalance,
-          },
-          allocationBreakdown: updatedBreakdown,
-          expenses: [newExpense, ...rep.expenses],
-        }
-      }),
-    )
-
-    const apiPromise = isTelegramSimulation
-      ? api.simulateTelegramOcr()
-      : api.launchExpense({
-          monthId,
-          date: newExpense.date,
-          categoryKey: newExpense.categoryKey,
-          title: newExpense.title,
-          supplier: newExpense.supplier,
-          supplierCnpj: newExpense.supplierCnpj,
-          invoiceCode: newExpense.invoiceCode,
-          destination: newExpense.destination,
-          amount: newExpense.amount,
-          verifiedBy: newExpense.verifiedBy,
-          receiptPhoto: newExpense.receiptPhoto,
-          receiptItems: newExpense.receiptItems,
-          sourceChannel: 'ADMIN_MANUAL',
-        })
-
-    apiPromise
-      .then((updatedReport) => {
-        if (updatedReport?.id) {
-          setTransparencyReports((prev) =>
-            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
-          )
-        }
-      })
-      .catch(() => {})
+      }
+      showToast('Despesa publicada na prestação de contas!')
+      return updatedReport
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível lançar a despesa.', 'error')
+      throw err
+    }
   }
 
   async function handleCreateReportMonth(payload) {
@@ -1082,29 +1073,22 @@ function App() {
             b.id.localeCompare(a.id),
           )
         })
+        showToast(`Competência ${created.shortLabel} criada!`)
         return created
       }
-    } catch {
-      // fallback silencioso caso já exista ou erro de rede
+      return null
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível criar o mês contábil.',
+        'error',
+      )
+      throw err
     }
-    return null
   }
 
-  function handleUpdateExpense(monthId, expenseId, updatedExpense) {
-    setTransparencyReports((prev) =>
-      prev.map((rep) => {
-        if (rep.id !== monthId) return rep
-        return {
-          ...rep,
-          expenses: rep.expenses.map((exp) =>
-            exp.id === expenseId ? { ...exp, ...updatedExpense } : exp,
-          ),
-        }
-      }),
-    )
-
-    api
-      .updateExpense(expenseId, {
+  async function handleUpdateExpense(monthId, expenseId, updatedExpense) {
+    try {
+      const updatedReport = await api.updateExpense(expenseId, {
         monthId,
         date: updatedExpense.date,
         categoryKey: updatedExpense.categoryKey,
@@ -1119,128 +1103,103 @@ function App() {
         receiptItems: updatedExpense.receiptItems,
         sourceChannel: 'ADMIN_MANUAL',
       })
-      .then((updatedReport) => {
-        if (updatedReport?.id) {
-          setTransparencyReports((prev) =>
-            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
-          )
-        }
-      })
-      .catch(() => {})
+      if (updatedReport?.id) {
+        setTransparencyReports((prev) =>
+          prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+        )
+      }
+      showToast('Despesa atualizada!')
+      return updatedReport
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível atualizar a despesa.',
+        'error',
+      )
+      throw err
+    }
   }
 
-  function handleDeleteExpense(monthId, expenseId) {
-    setTransparencyReports((prev) =>
-      prev.map((rep) => {
-        if (rep.id !== monthId) return rep
-        return {
-          ...rep,
-          expenses: rep.expenses.filter((exp) => exp.id !== expenseId),
-        }
-      }),
-    )
-
-    api
-      .deleteExpense(expenseId)
-      .then((updatedReport) => {
-        if (updatedReport?.id) {
-          setTransparencyReports((prev) =>
-            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
-          )
-        }
-      })
-      .catch(() => {})
+  async function handleDeleteExpense(_monthId, expenseId) {
+    try {
+      const updatedReport = await api.deleteExpense(expenseId)
+      if (updatedReport?.id) {
+        setTransparencyReports((prev) =>
+          prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+        )
+      }
+      showToast('Despesa excluída e saldo recalculado.')
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível excluir a despesa.', 'error')
+    }
   }
 
-  function handleAddIncome(monthId, newIncome) {
-    setTransparencyReports((prev) =>
-      prev.map((rep) => {
-        if (rep.id !== monthId) return rep
-        return {
-          ...rep,
-          recentIncomes: [newIncome, ...(rep.recentIncomes ?? [])],
-        }
-      }),
-    )
-
-    api
-      .launchIncome({
+  async function handleAddIncome(monthId, newIncome) {
+    try {
+      const updatedReport = await api.launchIncome({
         monthId,
         date: newIncome.date,
         source: newIncome.source,
         note: newIncome.note,
         amount: newIncome.amount,
       })
-      .then((updatedReport) => {
-        if (updatedReport?.id) {
-          setTransparencyReports((prev) =>
-            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
-          )
-        }
-      })
-      .catch(() => {})
+      if (updatedReport?.id) {
+        setTransparencyReports((prev) =>
+          prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+        )
+      }
+      showToast('Entrada registrada na prestação de contas!')
+      return updatedReport
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível lançar a entrada.', 'error')
+      throw err
+    }
   }
 
-  function handleUpdateIncome(monthId, incomeId, updatedIncome) {
-    setTransparencyReports((prev) =>
-      prev.map((rep) => {
-        if (rep.id !== monthId) return rep
-        return {
-          ...rep,
-          recentIncomes: (rep.recentIncomes ?? []).map((inc) =>
-            inc.id === incomeId ? { ...inc, ...updatedIncome } : inc,
-          ),
-        }
-      }),
-    )
-
-    api
-      .updateIncome(incomeId, {
+  async function handleUpdateIncome(monthId, incomeId, updatedIncome) {
+    try {
+      const updatedReport = await api.updateIncome(incomeId, {
         monthId,
         date: updatedIncome.date,
         source: updatedIncome.source,
         note: updatedIncome.note,
         amount: updatedIncome.amount,
       })
-      .then((updatedReport) => {
-        if (updatedReport?.id) {
-          setTransparencyReports((prev) =>
-            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
-          )
-        }
-      })
-      .catch(() => {})
+      if (updatedReport?.id) {
+        setTransparencyReports((prev) =>
+          prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+        )
+      }
+      showToast('Entrada atualizada!')
+      return updatedReport
+    } catch (err) {
+      showToast(
+        err?.message || 'Não foi possível atualizar a entrada.',
+        'error',
+      )
+      throw err
+    }
   }
 
-  function handleDeleteIncome(monthId, incomeId) {
-    setTransparencyReports((prev) =>
-      prev.map((rep) => {
-        if (rep.id !== monthId) return rep
-        return {
-          ...rep,
-          recentIncomes: (rep.recentIncomes ?? []).filter(
-            (inc) => inc.id !== incomeId,
-          ),
-        }
-      }),
-    )
-
-    api
-      .deleteIncome(incomeId)
-      .then((updatedReport) => {
-        if (updatedReport?.id) {
-          setTransparencyReports((prev) =>
-            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
-          )
-        }
-      })
-      .catch(() => {})
+  async function handleDeleteIncome(_monthId, incomeId) {
+    try {
+      const updatedReport = await api.deleteIncome(incomeId)
+      if (updatedReport?.id) {
+        setTransparencyReports((prev) =>
+          prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+        )
+      }
+      showToast('Entrada excluída e saldo recalculado.')
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível excluir a entrada.', 'error')
+    }
   }
 
-  // Adoção unificada: remove da baia (se estava na feira), remove do LT (se estava alocado) e adiciona em adoptedPets
-  function handleUnifiedAdoptAnimal(animalRecord, adopterInfo, originPen = null) {
-    const protocolNum = String(196 + adoptedPets.length).padStart(4, '0')
-    const protocol = `TERMO-2026-${protocolNum}`
+  // Adoção unificada: aguarda confirmação e protocolo real do MySQL
+  async function handleUnifiedAdoptAnimal(
+    animalRecord,
+    adopterInfo,
+    originPen = null,
+  ) {
     const canonicalAnimalId = animalRecord.animalId || animalRecord.id
     const resolvedPen = originPen || animalRecord.pen || null
 
@@ -1248,84 +1207,17 @@ function App() {
       ? resolvedPen.name
         ? `Cercadinho ${resolvedPen.number} · ${resolvedPen.name}`
         : `Cercadinho ${resolvedPen.number}`
-      : animalRecord.locationLabel || 'Catálogo Público VoluntariadPET'
+      : animalRecord.locationLabel ||
+        `Catálogo Público ${branding?.ongName || 'VoluntariadPET'}`
 
-    const healthText =
-      animalRecord.healthChecklist?.length > 0
-        ? animalRecord.healthChecklist.join(', ')
-        : 'Avaliação veterinária em dia e apto para adoção responsável'
-
-    const newAdopted = {
-      id: createEntityId('adopted'),
-      animalId: canonicalAnimalId,
-      photo: animalRecord.photo ?? null,
-      name: animalRecord.name,
-      species: animalRecord.species,
-      sex: animalRecord.sex,
-      size: animalRecord.size,
-      weight: animalRecord.weight ?? '',
-      differentiation:
-        animalRecord.differentiation || 'Identificado na ficha oficial da ONG',
-      penLabel,
-      adoptedAt: 'Agora mesmo',
-      term: {
-        protocol,
-        signedAt: 'Assinado digitalmente com verificação SHA-256',
-        adopterName: adopterInfo.adopterName,
-        adopterCpf: adopterInfo.adopterCpf,
-        adopterPhone: adopterInfo.adopterPhone,
-        adopterAddress: adopterInfo.adopterAddress,
-        staffResponsible: `${staffProfile.name} (${branding?.ongName || 'VoluntariadPET'})`,
-        signatureText: adopterInfo.adopterName,
-        signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
-        verificationHash: adopterInfo.verificationHash,
-        healthSummary: healthText,
-        comfortAnswers: adopterInfo.comfortAnswers ?? null,
-      },
-    }
-
-    setAdoptedPets((prev) => [newAdopted, ...prev])
-
-    // Remover de qualquer baia da feira
-    setFairPens((prev) =>
-      prev.map((pen) => ({
-        ...pen,
-        animals: pen.animals.filter(
-          (item) =>
-            item.id !== animalRecord.id &&
-            item.id !== animalRecord.penAnimalId &&
-            item.animalId !== canonicalAnimalId,
-        ),
-      })),
-    )
-
-    // Liberar vaga no Lar Temporário caso estivesse alocado
-    setFosterHomes((prev) =>
-      prev.map((home) => {
-        const currentAlloc = home.allocatedAnimals ?? []
-        const hasPet = currentAlloc.some(
-          (item) =>
-            item.animalId === canonicalAnimalId || item.id === canonicalAnimalId,
-        )
-        if (!hasPet) return home
-        const nextAlloc = currentAlloc.filter(
-          (item) =>
-            item.animalId !== canonicalAnimalId && item.id !== canonicalAnimalId,
-        )
-        return {
-          ...home,
-          occupied: Math.max(0, home.occupied - 1),
-          allocatedAnimals: nextAlloc,
-        }
-      }),
-    )
-
-    api
-      .confirmAdoption({
+    try {
+      const savedAdoption = await api.confirmAdoption({
         animalId: canonicalAnimalId,
         penId: resolvedPen?.id ?? null,
         originLocationLabel: penLabel,
-        differentiation: newAdopted.differentiation,
+        differentiation:
+          animalRecord.differentiation ||
+          'Identificado na ficha oficial da ONG',
         adopterName: adopterInfo.adopterName,
         adopterCpf: adopterInfo.adopterCpf,
         adopterPhone: adopterInfo.adopterPhone,
@@ -1334,16 +1226,67 @@ function App() {
         verificationHash: adopterInfo.verificationHash,
         comfortAnswers: adopterInfo.comfortAnswers ?? null,
       })
-      .then((savedAdoption) => {
-        if (savedAdoption?.id) {
-          setAdoptedPets((prev) =>
-            prev.map((a) => (a.id === newAdopted.id ? savedAdoption : a)),
-          )
-        }
-      })
-      .catch(() => {})
 
-    return protocol
+      const hydratedAdoption = hydratePhoto(savedAdoption)
+      setAdoptedPets((prev) => [hydratedAdoption, ...prev])
+
+      // Remover animal adotado de rescuedAnimals, fairPens, scannedPenState e fosterHomes
+      setRescuedAnimals((prev) =>
+        prev.filter((a) => a.id !== canonicalAnimalId),
+      )
+      setFairPens((prev) =>
+        prev.map((pen) => ({
+          ...pen,
+          animals: pen.animals.filter(
+            (item) =>
+              item.id !== animalRecord.id &&
+              item.id !== animalRecord.penAnimalId &&
+              item.animalId !== canonicalAnimalId,
+          ),
+        })),
+      )
+      setScannedPenState((prev) =>
+        prev.pen
+          ? {
+              ...prev,
+              pen: {
+                ...prev.pen,
+                animals: (prev.pen.animals ?? []).filter(
+                  (item) =>
+                    item.id !== animalRecord.id &&
+                    item.id !== animalRecord.penAnimalId &&
+                    item.animalId !== canonicalAnimalId,
+                ),
+              },
+            }
+          : prev,
+      )
+      setFosterHomes((prev) =>
+        prev.map((home) => {
+          const currentAlloc = home.allocatedAnimals ?? []
+          const hasPet = currentAlloc.some(
+            (item) =>
+              item.animalId === canonicalAnimalId ||
+              item.id === canonicalAnimalId,
+          )
+          if (!hasPet) return home
+          return {
+            ...home,
+            occupied: Math.max(0, home.occupied - 1),
+            allocatedAnimals: currentAlloc.filter(
+              (item) =>
+                item.animalId !== canonicalAnimalId &&
+                item.id !== canonicalAnimalId,
+            ),
+          }
+        }),
+      )
+
+      return savedAdoption?.term?.protocol || ''
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível confirmar a adoção.', 'error')
+      throw err
+    }
   }
 
   function handleBackToStaffMenu() {
@@ -1351,7 +1294,10 @@ function App() {
   }
 
   function handleBackToHome() {
-    if (typeof window !== 'undefined' && window.location.search.includes('baia=')) {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.search.includes('baia=')
+    ) {
       window.history.replaceState({ view: 'home' }, '', window.location.pathname)
     }
     setPublicScannedPenNumber(null)
@@ -1359,19 +1305,80 @@ function App() {
     setActiveTab('inicio')
   }
 
-  // Deep Link: Se acessou via /?baia=XX, abre direto a ficha pública do cercadinho
-  if (activeView === 'public-scanned-pen') {
-    const matchedPen =
-      fairPens.find(
-        (p) =>
-          p.number === publicScannedPenNumber ||
-          p.number === String(publicScannedPenNumber ?? '').padStart(2, '0'),
-      ) ?? fairPens[0]
+  // Guarda de segurança em tempo de renderização (impede qualquer bypass da Área da Equipe)
+  const resolvedView =
+    STAFF_ONLY_VIEWS.has(activeView) && !staffSession?.token
+      ? 'staff-login'
+      : activeView
 
-    if (matchedPen) {
+  const staffRole =
+    staffSession?.systemRole || staffProfile.systemRole || 'VOLUNTEER'
+
+  function renderCurrentView() {
+    if (resolvedView === 'public-scanned-pen') {
+      if (scannedPenState.loading) {
+        return (
+          <div className="mx-auto flow-root min-h-dvh max-w-md">
+            <div className="mx-[16px] my-[24px] flex min-h-[60dvh] flex-col items-center justify-center gap-3 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+                <PawPrint
+                  className="h-6 w-6 animate-pulse"
+                  aria-hidden="true"
+                />
+              </span>
+              <p className="text-sm font-bold text-stone-800">
+                Carregando Cercadinho #{publicScannedPenNumber}...
+              </p>
+              <p className="text-xs text-stone-500">
+                Buscando animais disponíveis na feira em tempo real.
+              </p>
+            </div>
+          </div>
+        )
+      }
+
+      if (scannedPenState.notFound || !scannedPenState.pen) {
+        return (
+          <div className="mx-auto flow-root min-h-dvh max-w-md">
+            <div className="mx-[16px] my-[24px] space-y-5">
+              <header className="flex h-10 items-center">
+                <button
+                  type="button"
+                  onClick={handleBackToHome}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-2xs hover:bg-stone-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  <ArrowLeft
+                    className="h-4 w-4 text-brand"
+                    aria-hidden="true"
+                  />
+                  <span>Voltar ao início</span>
+                </button>
+              </header>
+              <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-2xs">
+                <h1 className="text-lg font-extrabold text-stone-900">
+                  Cercadinho #{publicScannedPenNumber} não encontrado
+                </h1>
+                <p className="text-sm text-stone-600">
+                  Este QR Code pode pertencer a uma baia encerrada ou inexistente
+                  nesta feira. Veja todos os animais disponíveis no catálogo.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCatalog(null)}
+                  className="w-full rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  Ver catálogo completo de adoção
+                </button>
+              </section>
+            </div>
+          </div>
+        )
+      }
+
       return (
         <FairPenScannedPage
-          pen={matchedPen}
+          pen={scannedPenState.pen}
+          branding={branding}
           onBack={handleBackToHome}
           onAdoptAnimal={(pen, penAnimal, adopterInfo) =>
             handleUnifiedAdoptAnimal(penAnimal, adopterInfo, pen)
@@ -1382,243 +1389,302 @@ function App() {
         />
       )
     }
-  }
 
-  if (activeView === 'public-adoption-catalog') {
-    const initialSelectedAnimal = catalogInitialAnimalId
-      ? (catalogAnimals.find((a) => a.id === catalogInitialAnimalId) ?? null)
-      : null
+    if (resolvedView === 'public-adoption-catalog') {
+      const initialSelectedAnimal = catalogInitialAnimalId
+        ? (catalogAnimals.find((a) => a.id === catalogInitialAnimalId) ?? null)
+        : null
+
+      return (
+        <PublicAdoptionCatalogPage
+          onBack={handleBackToHome}
+          animals={catalogAnimals}
+          branding={branding}
+          initialSelectedAnimal={initialSelectedAnimal}
+          onAdoptAnimal={(animalRecord, adopterInfo) =>
+            handleUnifiedAdoptAnimal(animalRecord, adopterInfo)
+          }
+          onOpenAdoptionJourney={(petName) =>
+            handleOpenAdoptionJourney('public-adoption-catalog', petName)
+          }
+        />
+      )
+    }
+
+    if (resolvedView === 'staff-login') {
+      return (
+        <StaffLoginPage
+          onBack={handleBackToHome}
+          onLoginSuccess={handleStaffLoginSuccess}
+          branding={branding}
+        />
+      )
+    }
+
+    if (resolvedView === 'staff-menu') {
+      return (
+        <StaffMenuPage
+          profile={staffProfile}
+          staffRole={staffRole}
+          onUpdateProfile={handleUpdateStaffProfile}
+          sosAlertsCount={sosAlerts.length}
+          onOpenFosterHomes={() => navigateToView('foster-homes')}
+          onOpenRegisterAnimal={() => navigateToView('register-animal')}
+          onOpenFairQr={() => navigateToView('fair-qr')}
+          onOpenPostAdoptionAlerts={() => navigateToView('post-adoption-alerts')}
+          onOpenLaunchExpense={() => navigateToView('launch-expense')}
+          onOpenTelegramBotConfig={() => navigateToView('telegram-bot-config')}
+          onOpenAccountability={() => handleOpenAccountability('staff-menu')}
+          onOpenSponsorshipQuotas={() =>
+            handleOpenSponsorshipQuotas('staff-menu')
+          }
+          onOpenBranding={() => navigateToView('ong-branding')}
+          onResetDemoData={handleResetDemoData}
+          onBackHome={handleBackToHome}
+          onLogout={handleStaffLogout}
+        />
+      )
+    }
+
+    if (resolvedView === 'register-animal') {
+      return (
+        <RegisterRescuedAnimalPage
+          onBack={handleBackToStaffMenu}
+          animals={rescuedAnimals}
+          onRegisterAnimal={handleRegisterRescuedAnimal}
+          onUpdateAnimal={handleUpdateRescuedAnimal}
+          onDeleteAnimal={handleDeleteRescuedAnimal}
+          onOpenFosterHomes={() => navigateToView('foster-homes')}
+          onOpenFairQr={() => navigateToView('fair-qr')}
+        />
+      )
+    }
+
+    if (resolvedView === 'launch-expense') {
+      return (
+        <LaunchExpensePage
+          onBack={handleBackToStaffMenu}
+          reports={transparencyReports}
+          staffName={staffProfile.name}
+          onCreateMonth={handleCreateReportMonth}
+          onAddExpense={handleAddExpenseToReport}
+          onUpdateExpense={handleUpdateExpense}
+          onDeleteExpense={handleDeleteExpense}
+          onAddIncome={handleAddIncome}
+          onUpdateIncome={handleUpdateIncome}
+          onDeleteIncome={handleDeleteIncome}
+          onOpenAccountability={() => handleOpenAccountability('launch-expense')}
+        />
+      )
+    }
+
+    if (resolvedView === 'telegram-bot-config') {
+      return (
+        <TelegramBotConfigPage
+          onBack={handleBackToStaffMenu}
+          onSimulateBotExpense={handleAddExpenseToReport}
+          onOpenAccountability={() =>
+            handleOpenAccountability('telegram-bot-config')
+          }
+        />
+      )
+    }
+
+    if (resolvedView === 'sponsorship-quotas') {
+      return (
+        <SponsorshipQuotasPage
+          onBack={handleBackFromSponsorshipQuotas}
+          quotas={sponsorshipQuotas}
+          onSponsorQuota={handleSponsorQuota}
+          onCreateQuota={handleCreateQuota}
+          onUpdateQuota={handleUpdateQuota}
+          onDeleteQuota={handleDeleteQuota}
+          onOpenAccountability={() =>
+            handleOpenAccountability('sponsorship-quotas')
+          }
+          isStaffMode={
+            sponsorshipReturnView === 'staff-menu' || Boolean(staffSession?.token)
+          }
+          branding={branding}
+        />
+      )
+    }
+
+    if (resolvedView === 'accountability') {
+      return (
+        <MonthlyAccountabilityPage
+          onBack={handleBackFromAccountability}
+          reports={transparencyReports}
+          branding={branding}
+        />
+      )
+    }
+
+    if (resolvedView === 'foster-homes') {
+      return (
+        <FosterHomesPage
+          onBack={handleBackToStaffMenu}
+          homes={fosterHomes}
+          onHomesChange={(updater) =>
+            setFosterHomes((prev) =>
+              hydrateFosterHomes(
+                typeof updater === 'function' ? updater(prev) : updater,
+              ),
+            )
+          }
+          animals={rescuedAnimals}
+          onAnimalsChange={(updater) =>
+            setRescuedAnimals((prev) =>
+              (typeof updater === 'function' ? updater(prev) : updater).map(
+                hydratePhoto,
+              ),
+            )
+          }
+          onNotify={showToast}
+        />
+      )
+    }
+
+    if (resolvedView === 'become-foster') {
+      return (
+        <BecomeFosterHomePage
+          onBack={handleBackToHome}
+          onRegisterFosterHome={handleRegisterFosterHome}
+          onOpenFosterHomesList={
+            staffSession?.token
+              ? () => navigateToView('foster-homes')
+              : undefined
+          }
+          branding={branding}
+        />
+      )
+    }
+
+    if (resolvedView === 'fair-qr') {
+      return (
+        <AdoptionFairQrPage
+          onBack={handleBackToStaffMenu}
+          pens={fairPens}
+          onPensChange={(updater) =>
+            setFairPens((prev) =>
+              hydratePens(
+                typeof updater === 'function' ? updater(prev) : updater,
+              ),
+            )
+          }
+          adoptedPets={adoptedPets}
+          onAdoptedPetsChange={(updater) =>
+            setAdoptedPets((prev) =>
+              (typeof updater === 'function' ? updater(prev) : updater).map(
+                hydratePhoto,
+              ),
+            )
+          }
+          baseAnimals={rescuedAnimals}
+          staffName={staffProfile.name}
+          branding={branding}
+          onAdoptAnimal={(pen, penAnimal, adopterInfo) =>
+            handleUnifiedAdoptAnimal(penAnimal, adopterInfo, pen)
+          }
+          onNotify={showToast}
+          onOpenAdoptionJourney={(petName) =>
+            handleOpenAdoptionJourney('fair-qr', petName)
+          }
+        />
+      )
+    }
+
+    if (resolvedView === 'adoption-journey') {
+      return (
+        <AdoptionJourneyPage
+          onBack={handleBackFromAdoptionJourney}
+          initialPetName={journeyPetName}
+          onSubmitPetCheckIn={handleAddPetCheckIn}
+          onTriggerRealSos={handleAddRealSosAlert}
+          branding={branding}
+        />
+      )
+    }
+
+    if (resolvedView === 'post-adoption-alerts') {
+      return (
+        <PostAdoptionAlertsPage
+          onBack={handleBackToStaffMenu}
+          sosAlerts={sosAlerts}
+          recentChecks={recentChecks}
+          onResolveSosAlert={handleResolveSosAlert}
+          onDeleteSosAlert={handleDeleteSosAlert}
+          onDeleteCheckIn={handleDeleteCheckIn}
+        />
+      )
+    }
+
+    if (resolvedView === 'ong-branding') {
+      return (
+        <OngBrandingPage
+          key={`${branding.ongName}-${branding.primaryColor}`}
+          onBack={handleBackToStaffMenu}
+          branding={branding}
+          onSaveBranding={handleSaveBranding}
+        />
+      )
+    }
 
     return (
-      <PublicAdoptionCatalogPage
-        onBack={handleBackToHome}
-        animals={catalogAnimals}
-        initialSelectedAnimal={initialSelectedAnimal}
-        onAdoptAnimal={(animalRecord, adopterInfo) =>
-          handleUnifiedAdoptAnimal(animalRecord, adopterInfo)
-        }
-        onOpenAdoptionJourney={(petName) =>
-          handleOpenAdoptionJourney('public-adoption-catalog', petName)
-        }
-      />
-    )
-  }
+      <div id="inicio" className="mx-auto flow-root min-h-dvh max-w-md">
+        <div className="mx-[16px] my-[24px] pb-24 space-y-7">
+          <Header onOpenStaffLogin={handleOpenStaffArea} branding={branding} />
 
-  if (activeView === 'staff-login') {
-    return (
-      <StaffLoginPage
-        onBack={handleBackToHome}
-        onLoginSuccess={handleStaffLoginSuccess}
-        branding={branding}
-      />
-    )
-  }
+          <main className="space-y-8">
+            <HeroSection
+              availableCount={catalogAnimals.length}
+              onViewAnimals={() => handleOpenCatalog(null)}
+              branding={branding}
+            />
 
-  if (activeView === 'staff-menu') {
-    return (
-      <StaffMenuPage
-        profile={staffProfile}
-        onUpdateProfile={handleUpdateStaffProfile}
-        sosAlertsCount={sosAlerts.length}
-        onOpenFosterHomes={handleOpenFosterHomes}
-        onOpenRegisterAnimal={handleOpenRegisterAnimal}
-        onOpenFairQr={handleOpenFairQr}
-        onOpenPostAdoptionAlerts={handleOpenPostAdoptionAlerts}
-        onOpenLaunchExpense={handleOpenLaunchExpense}
-        onOpenTelegramBotConfig={handleOpenTelegramBotConfig}
-        onOpenAccountability={() => handleOpenAccountability('staff-menu')}
-        onOpenSponsorshipQuotas={() =>
-          handleOpenSponsorshipQuotas('staff-menu')
-        }
-        onOpenBranding={handleOpenBranding}
-        onResetDemoData={handleResetDemoData}
-        onBackHome={handleBackToHome}
-        onLogout={handleStaffLogout}
-      />
-    )
-  }
+            <HelpSection
+              onOpenAccountability={() => handleOpenAccountability('home')}
+              onOpenAdoptionJourney={() =>
+                handleOpenAdoptionJourney('home', '')
+              }
+              onOpenBecomeFoster={() => navigateToView('become-foster')}
+              onOpenSponsorshipQuotas={() =>
+                handleOpenSponsorshipQuotas('home')
+              }
+              branding={branding}
+            />
 
-  if (activeView === 'register-animal') {
-    return (
-      <RegisterRescuedAnimalPage
-        onBack={handleBackToStaffMenu}
-        animals={rescuedAnimals}
-        onRegisterAnimal={handleRegisterRescuedAnimal}
-        onUpdateAnimal={handleUpdateRescuedAnimal}
-        onDeleteAnimal={handleDeleteRescuedAnimal}
-        onOpenFosterHomes={handleOpenFosterHomes}
-        onOpenFairQr={handleOpenFairQr}
-      />
-    )
-  }
+            {isInitialLoading ? (
+              <section
+                aria-label="Carregando animais da feira"
+                className="space-y-3"
+              >
+                <div className="h-5 w-48 animate-pulse rounded-lg bg-stone-200" />
+                <div className="h-28 animate-pulse rounded-2xl bg-white ring-1 ring-stone-200/80" />
+                <div className="h-28 animate-pulse rounded-2xl bg-white ring-1 ring-stone-200/80" />
+              </section>
+            ) : (
+              <AdoptionFairSection
+                pets={homeFairPets}
+                onSelectPet={(pet) =>
+                  handleOpenCatalog(pet.catalogRecord ?? pet)
+                }
+                onViewAllAnimals={() => handleOpenCatalog(null)}
+              />
+            )}
+          </main>
+        </div>
 
-  if (activeView === 'launch-expense') {
-    return (
-      <LaunchExpensePage
-        onBack={handleBackToStaffMenu}
-        reports={transparencyReports}
-        staffName={staffProfile.name}
-        onCreateMonth={handleCreateReportMonth}
-        onAddExpense={handleAddExpenseToReport}
-        onUpdateExpense={handleUpdateExpense}
-        onDeleteExpense={handleDeleteExpense}
-        onAddIncome={handleAddIncome}
-        onUpdateIncome={handleUpdateIncome}
-        onDeleteIncome={handleDeleteIncome}
-        onOpenAccountability={() => handleOpenAccountability('launch-expense')}
-      />
-    )
-  }
-
-  if (activeView === 'telegram-bot-config') {
-    return (
-      <TelegramBotConfigPage
-        onBack={handleBackToStaffMenu}
-        onSimulateBotExpense={handleAddExpenseToReport}
-        onOpenAccountability={() =>
-          handleOpenAccountability('telegram-bot-config')
-        }
-      />
-    )
-  }
-
-  if (activeView === 'sponsorship-quotas') {
-    return (
-      <SponsorshipQuotasPage
-        onBack={handleBackFromSponsorshipQuotas}
-        quotas={sponsorshipQuotas}
-        onSponsorQuota={handleSponsorQuota}
-        onCreateQuota={handleCreateQuota}
-        onUpdateQuota={handleUpdateQuota}
-        onDeleteQuota={handleDeleteQuota}
-        onOpenAccountability={() =>
-          handleOpenAccountability('sponsorship-quotas')
-        }
-        isStaffMode={
-          sponsorshipReturnView === 'staff-menu' || Boolean(staffSession)
-        }
-        branding={branding}
-      />
-    )
-  }
-
-  if (activeView === 'accountability') {
-    return (
-      <MonthlyAccountabilityPage
-        onBack={handleBackFromAccountability}
-        reports={transparencyReports}
-        branding={branding}
-      />
-    )
-  }
-
-  if (activeView === 'foster-homes') {
-    return (
-      <FosterHomesPage
-        onBack={handleBackToStaffMenu}
-        homes={fosterHomes}
-        onHomesChange={setFosterHomes}
-        animals={rescuedAnimals}
-        onAnimalsChange={setRescuedAnimals}
-      />
-    )
-  }
-
-  if (activeView === 'become-foster') {
-    return (
-      <BecomeFosterHomePage
-        onBack={handleBackToHome}
-        onRegisterFosterHome={handleRegisterFosterHome}
-        onOpenFosterHomesList={handleOpenFosterHomes}
-        branding={branding}
-      />
-    )
-  }
-
-  if (activeView === 'fair-qr') {
-    return (
-      <AdoptionFairQrPage
-        onBack={handleBackToStaffMenu}
-        pens={fairPens}
-        onPensChange={setFairPens}
-        adoptedPets={adoptedPets}
-        onAdoptedPetsChange={setAdoptedPets}
-        baseAnimals={rescuedAnimals}
-        staffName={staffProfile.name}
-        onOpenAdoptionJourney={(petName) =>
-          handleOpenAdoptionJourney('fair-qr', petName)
-        }
-      />
-    )
-  }
-
-  if (activeView === 'adoption-journey') {
-    return (
-      <AdoptionJourneyPage
-        onBack={handleBackFromAdoptionJourney}
-        initialPetName={journeyPetName}
-        onSubmitPetCheckIn={handleAddPetCheckIn}
-        onTriggerRealSos={handleAddRealSosAlert}
-        branding={branding}
-      />
-    )
-  }
-
-  if (activeView === 'post-adoption-alerts') {
-    return (
-      <PostAdoptionAlertsPage
-        onBack={handleBackToStaffMenu}
-        sosAlerts={sosAlerts}
-        recentChecks={recentChecks}
-        onResolveSosAlert={handleResolveSosAlert}
-        onDeleteSosAlert={handleDeleteSosAlert}
-        onDeleteCheckIn={handleDeleteCheckIn}
-      />
-    )
-  }
-
-  if (activeView === 'ong-branding') {
-    return (
-      <OngBrandingPage
-        onBack={handleBackToStaffMenu}
-        branding={branding}
-        onSaveBranding={handleSaveBranding}
-      />
+        <BottomNavBar activeTab={activeTab} onTabChange={handleTabChange} />
+      </div>
     )
   }
 
   return (
-    <div id="inicio" className="mx-auto flow-root min-h-dvh max-w-md">
-      <div className="mx-[16px] my-[24px] pb-24 space-y-7">
-        <Header onOpenStaffLogin={handleOpenStaffArea} branding={branding} />
-
-        <main className="space-y-8">
-          <HeroSection
-            availableCount={catalogAnimals.length}
-            onViewAnimals={() => handleOpenCatalog(null)}
-            branding={branding}
-          />
-
-          <HelpSection
-            onOpenAccountability={() => handleOpenAccountability('home')}
-            onOpenAdoptionJourney={() => handleOpenAdoptionJourney('home', '')}
-            onOpenBecomeFoster={handleOpenBecomeFoster}
-            onOpenSponsorshipQuotas={() => handleOpenSponsorshipQuotas('home')}
-            branding={branding}
-          />
-
-          <AdoptionFairSection
-            pets={homeFairPets}
-            onSelectPet={(pet) =>
-              handleOpenCatalog(pet.catalogRecord ?? pet)
-            }
-            onViewAllAnimals={() => handleOpenCatalog(null)}
-          />
-        </main>
-      </div>
-
-      <BottomNavBar activeTab={activeTab} onTabChange={handleTabChange} />
-    </div>
+    <>
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
+      {renderCurrentView()}
+    </>
   )
 }
 

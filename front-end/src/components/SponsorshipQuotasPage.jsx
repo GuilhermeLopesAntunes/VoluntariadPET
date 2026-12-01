@@ -27,43 +27,20 @@ import { DEFAULT_DDI } from '../data/staffLoginData'
 import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import {
   buildBrandingPixInfo,
-  buildRealQrCodeMatrix,
   formatBrlCurrency,
 } from '../data/transparencyData'
 import { ConfirmDialog } from './ConfirmDialog'
-import { BrandLogoIcon } from './OngBrandingPage'
+import { BrandLogoIcon } from './BrandLogoIcon'
+import { QrCodeSvg } from './QrCodeSvg'
 import { WhatsAppInput } from './WhatsAppInput'
 
 function DynamicPixQrSvg({ payload, beneficiary, className = 'h-40 w-40' }) {
-  const matrix = buildRealQrCodeMatrix(payload)
-  const moduleCount = matrix.length
-  const quietZone = 3
-  const viewBoxSize = moduleCount + quietZone * 2
-
   return (
-    <svg
-      viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
-      shapeRendering="crispEdges"
+    <QrCodeSvg
+      payload={payload}
       className={className}
-      role="img"
-      aria-label={`QR Code Pix da cota de apadrinhamento para ${beneficiary}`}
-    >
-      <rect width={viewBoxSize} height={viewBoxSize} fill="#ffffff" />
-      {matrix.map((row, rIdx) =>
-        row.map((isDark, cIdx) =>
-          isDark ? (
-            <rect
-              key={`${rIdx}-${cIdx}`}
-              x={cIdx + quietZone}
-              y={rIdx + quietZone}
-              width={1}
-              height={1}
-              fill="#1c1917"
-            />
-          ) : null,
-        ),
-      )}
-    </svg>
+      ariaLabel={`QR Code Pix da cota de apadrinhamento para ${beneficiary}`}
+    />
   )
 }
 

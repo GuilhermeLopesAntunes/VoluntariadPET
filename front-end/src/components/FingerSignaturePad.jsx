@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PenLine, RotateCcw } from 'lucide-react'
 
 export function FingerSignaturePad({ value, onChange }) {
@@ -6,6 +6,19 @@ export function FingerSignaturePad({ value, onChange }) {
   const isDrawingRef = useRef(false)
   const lastPointRef = useRef({ x: 0, y: 0 })
   const [hasStrokes, setHasStrokes] = useState(Boolean(value))
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !value) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const img = new Image()
+    img.onload = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    }
+    img.src = value
+  }, [value])
 
   function getCanvasCoords(event) {
     const canvas = canvasRef.current

@@ -10,7 +10,7 @@ import {
 import { DEFAULT_DDI } from '../data/staffLoginData'
 import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import { api } from '../services/api'
-import { BrandLogoIcon } from './OngBrandingPage'
+import { BrandLogoIcon } from './BrandLogoIcon'
 import { HelpActionItem } from './HelpActionItem'
 import { PinInput } from './PinInput'
 import { WhatsAppInput } from './WhatsAppInput'
@@ -60,13 +60,14 @@ export function StaffLoginPage({
     }
 
     setErrorMessage('')
+    setSubmitted(true)
     try {
       const resp = await api.loginStaff({ ddi, phone, pin: pinCode })
-      setSubmitted(true)
       onLoginSuccess?.({
         staffId: resp.staffId,
         name: resp.name,
         roles: resp.roles,
+        systemRole: resp.systemRole || 'VOLUNTEER',
         photo: resp.photoUrl,
         whatsapp: `${ddi} ${phone}`,
         token: resp.token,
@@ -111,12 +112,14 @@ export function StaffLoginPage({
         phone: dialogPhone,
         requestType: 'RECUPERACAO_PIN',
       })
-    } catch {
-      // fallback offline
+      setDialogError('')
+      setDialogSuccess(true)
+    } catch (err) {
+      setDialogError(
+        err?.message ||
+          'Não foi possível enviar a solicitação. Verifique a conexão e tente novamente.',
+      )
     }
-
-    setDialogError('')
-    setDialogSuccess(true)
   }
 
   async function handleFirstAccessSubmit(event) {

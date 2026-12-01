@@ -19,7 +19,8 @@ import {
   formatBrlCurrency,
 } from '../data/transparencyData'
 import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
-import { BrandLogoIcon } from './OngBrandingPage'
+import { BrandLogoIcon } from './BrandLogoIcon'
+import { getPixKeyLabel } from '../utils/formatters'
 
 const EXPENSE_FILTERS = [
   { id: 'todos', label: ' Todas as despesas' },
@@ -500,7 +501,7 @@ export function MonthlyAccountabilityPage({
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Copiar CNPJ</span>
+                    <span>Copiar {getPixKeyLabel(pixInfo.pixKeyDisplay)}</span>
                   </>
                 )}
               </button>
@@ -518,7 +519,7 @@ export function MonthlyAccountabilityPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
             {selectedReceipt && (
               <>
                 <div className="flex items-start justify-between gap-4">

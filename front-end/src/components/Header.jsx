@@ -1,6 +1,6 @@
 import { Lock } from 'lucide-react'
 import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
-import { BrandLogoIcon } from './OngBrandingPage'
+import { BrandLogoIcon } from './BrandLogoIcon'
 
 export function Header({
   onOpenStaffLogin,
