@@ -15,7 +15,27 @@ public final class StaffDtos {
             String photoUrl,
             String ddi,
             String phone,
-            boolean authenticated
+            boolean authenticated,
+            String token
+    ) {
+    }
+
+    public record UpdateMemberRequest(
+            String name,
+            String roles,
+            String newPin,
+            Boolean isActive
+    ) {
+    }
+
+    public record StaffMemberItemResponse(
+            String id,
+            String name,
+            String roles,
+            String photoUrl,
+            String ddi,
+            String phone,
+            boolean isActive
     ) {
     }
 

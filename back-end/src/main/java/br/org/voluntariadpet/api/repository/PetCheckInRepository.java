@@ -10,4 +10,6 @@ import java.util.List;
 public interface PetCheckInRepository extends JpaRepository<PetCheckIn, String> {
 
     List<PetCheckIn> findAllByOrderBySentAtDesc();
+
+    List<PetCheckIn> findByAnimalId(String animalId);
 }

@@ -126,6 +126,23 @@ public final class FinanceDtos {
     ) {
     }
 
+    public record CreateIncomeRequest(
+            String monthId,
+            String date,
+            String source,
+            String note,
+            BigDecimal amount
+    ) {
+    }
+
+    public record CreateMonthlyReportRequest(
+            String id,
+            String shortLabel,
+            String monthLabel,
+            BigDecimal previousBalance
+    ) {
+    }
+
     public record MonthlyReportResponse(
             String id,
             String shortLabel,

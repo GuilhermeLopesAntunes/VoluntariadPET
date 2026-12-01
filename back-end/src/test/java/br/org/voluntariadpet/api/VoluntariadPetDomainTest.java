@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api;
 
+import br.org.voluntariadpet.api.config.StaffTokenService;
 import br.org.voluntariadpet.api.domain.entity.ExpenseRecord;
 import br.org.voluntariadpet.api.domain.entity.IncomeRecord;
 import br.org.voluntariadpet.api.domain.entity.MonthlyTransparencyReport;
@@ -49,17 +50,37 @@ class VoluntariadPetDomainTest {
     }
 
     @Test
-    void shouldAuthenticateActiveStaffPin() {
+    void shouldAuthenticateActiveStaffPinWithSha256Hash() {
+        String hashed = StaffTokenService.hashPin("4357");
+        Assertions.assertTrue(hashed.startsWith("sha256:"));
+        Assertions.assertNotEquals("4357", hashed);
+
         StaffMember admin = StaffMember.builder()
                 .id("staff-admin")
                 .name("Coordenação VoluntariadPET")
                 .phone("(38) 99754-6258")
                 .whatsappNumber("5538997546258")
-                .pinHash("4357")
+                .pinHash(hashed)
                 .isActive(true)
                 .build();
 
         Assertions.assertTrue(admin.authenticate("4357"));
         Assertions.assertFalse(admin.authenticate("1234"));
+
+        admin.resetPin("9876");
+        Assertions.assertTrue(admin.getPinHash().startsWith("sha256:"));
+        Assertions.assertTrue(admin.authenticate("9876"));
+        Assertions.assertFalse(admin.authenticate("4357"));
+    }
+
+    @Test
+    void shouldIssueAndValidateStatelessStaffBearerToken() {
+        StaffTokenService tokenService = new StaffTokenService();
+        String token = tokenService.issueToken("staff-admin", "(38) 99754-6258");
+
+        Assertions.assertNotNull(token);
+        Assertions.assertEquals("staff-admin", tokenService.validateAndExtractStaffId(token));
+        Assertions.assertNull(tokenService.validateAndExtractStaffId(token + "tampered"));
+        Assertions.assertNull(tokenService.validateAndExtractStaffId("invalid-token"));
     }
 }

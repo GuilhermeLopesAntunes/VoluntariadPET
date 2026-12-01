@@ -127,7 +127,7 @@ public class DataSeeder implements CommandLineRunner {
                 .ddi("+55")
                 .phone("(38) 99754-6258")
                 .whatsappNumber("5538997546258")
-                .pinHash("4357")
+                .pinHash(StaffTokenService.hashPin("4357"))
                 .isActive(true)
                 .build());
     }
@@ -241,7 +241,7 @@ public class DataSeeder implements CommandLineRunner {
                 .adopterCpf("094.812.346-18")
                 .adopterPhone("(38) 99814-2230")
                 .adopterAddress("Rua São João, 412 · Todos os Santos, Montes Claros/MG")
-                .staffResponsibleName("Marina Costa (Equipe VoluntariadPET)")
+                .staffResponsibleName("Coordenação VoluntariadPET")
                 .acceptedClauses(true)
                 .verificationHash("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
                 .healthSummarySnapshot("Castrado(a), Vacina V10 em dia, Leishmaniose negativo e Vermifugado")
@@ -283,7 +283,7 @@ public class DataSeeder implements CommandLineRunner {
                 .adopterCpf("118.492.736-05")
                 .adopterPhone("(38) 99145-8801")
                 .adopterAddress("Av. Mestra Fininha, 1280 · Apto 402, Morada do Sol, Montes Claros/MG")
-                .staffResponsibleName("Marina Costa (Equipe VoluntariadPET)")
+                .staffResponsibleName("Coordenação VoluntariadPET")
                 .acceptedClauses(true)
                 .verificationHash("8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4")
                 .healthSummarySnapshot("Castrado(a), FIV/FeLV negativo, Vacina V4 em dia e Vermifugado")
@@ -303,15 +303,15 @@ public class DataSeeder implements CommandLineRunner {
     private void seedFosterHomes() {
         if (fosterRepo.count() > 0) return;
         fosterRepo.save(FosterHome.builder()
-                .id("lar-marina")
-                .name("Lar da Marina Costa")
-                .volunteerName("Marina Costa")
+                .id("lar-ana-clara")
+                .name("Lar da Ana Clara")
+                .volunteerName("Ana Clara")
                 .neighborhood("Centro")
                 .occupied(3)
                 .capacity(5)
                 .isSpecial(false)
-                .phoneDisplay("(38) 99912-3456")
-                .whatsappNumber("5538999123456")
+                .phoneDisplay("(38) 99754-6258")
+                .whatsappNumber("5538997546258")
                 .tags(List.of(new FosterTag("Cachorros", false), new FosterTag("Porte médio", false)))
                 .build());
 
@@ -447,7 +447,7 @@ public class DataSeeder implements CommandLineRunner {
                     .invoiceCode("NF-e #000.418.920")
                     .destination("Distribuído entre 9 Lares Temporários")
                     .amount(BigDecimal.valueOf(2890.00))
-                    .verifiedBy("Marina Costa · Equipe Financeira")
+                    .verifiedBy("Coordenação VoluntariadPET · Equipe Financeira")
                     .receiptItems(List.of("12x Ração Cães Adultos 15kg — R$ 1.980,00", "6x Ração Filhotes 15kg — R$ 910,00"))
                     .sourceChannel("ADMIN_MANUAL")
                     .build());
@@ -488,7 +488,7 @@ public class DataSeeder implements CommandLineRunner {
                     .invoiceCode("NF-e #000.397.104")
                     .destination("Abastecimento mensal de 8 Lares Temporários")
                     .amount(BigDecimal.valueOf(2610.00))
-                    .verifiedBy("Marina Costa · Equipe Financeira")
+                    .verifiedBy("Coordenação VoluntariadPET · Equipe Financeira")
                     .receiptItems(List.of("11x Ração Cães Adultos 15kg — R$ 1.815,00", "5x Ração Filhotes 15kg — R$ 795,00"))
                     .sourceChannel("ADMIN_MANUAL")
                     .build());
@@ -562,8 +562,8 @@ public class DataSeeder implements CommandLineRunner {
         cfg.getAuthorizedSenders().add(TelegramAuthorizedSender.builder()
                 .id("tg-user-1")
                 .botConfig(cfg)
-                .volunteerName("Marina Costa (Coordenação Financeira)")
-                .telegramUsername("@marinacosta_pet")
+                .volunteerName("Coordenação Financeira")
+                .telegramUsername("@coordenacao_pet")
                 .telegramChatId("549182301")
                 .role("Aprovadora e lançadora")
                 .build());

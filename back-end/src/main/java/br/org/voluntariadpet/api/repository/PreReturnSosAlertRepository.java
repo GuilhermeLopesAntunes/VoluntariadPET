@@ -11,4 +11,6 @@ import java.util.List;
 public interface PreReturnSosAlertRepository extends JpaRepository<PreReturnSosAlert, String> {
 
     List<PreReturnSosAlert> findByStatusOrderByReportedAtDesc(SosAlertStatus status);
+
+    List<PreReturnSosAlert> findByAnimalId(String animalId);
 }

@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.domain.entity;
 
+import br.org.voluntariadpet.api.config.StaffTokenService;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -61,7 +62,7 @@ public class StaffMember {
     }
 
     public boolean authenticate(String pin) {
-        return this.isActive && this.pinHash != null && this.pinHash.equals(pin);
+        return this.isActive && StaffTokenService.matchesPin(pin, this.pinHash);
     }
 
     public void updateProfile(String name, String roles, String photoUrl) {
@@ -75,6 +76,6 @@ public class StaffMember {
     }
 
     public void resetPin(String newPin) {
-        this.pinHash = newPin;
+        this.pinHash = StaffTokenService.hashPin(newPin);
     }
 }

@@ -8,6 +8,7 @@ import br.org.voluntariadpet.api.module.postadoption.PostAdoptionDtos.SosAlertRe
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/post-adoption")
@@ -53,5 +55,17 @@ public class PostAdoptionController {
     @PatchMapping("/sos-alerts/{alertId}/resolve")
     public ResponseEntity<SosAlertResponse> resolveSosAlert(@PathVariable String alertId) {
         return ResponseEntity.ok(postAdoptionService.resolveSosAlert(alertId));
+    }
+
+    @DeleteMapping("/check-ins/{checkInId}")
+    public ResponseEntity<Map<String, String>> deletePetCheckIn(@PathVariable String checkInId) {
+        postAdoptionService.deletePetCheckIn(checkInId);
+        return ResponseEntity.ok(Map.of("deletedId", checkInId, "status", "DELETED"));
+    }
+
+    @DeleteMapping("/sos-alerts/{alertId}")
+    public ResponseEntity<Map<String, String>> deleteSosAlert(@PathVariable String alertId) {
+        postAdoptionService.deleteSosAlert(alertId);
+        return ResponseEntity.ok(Map.of("deletedId", alertId, "status", "DELETED"));
     }
 }

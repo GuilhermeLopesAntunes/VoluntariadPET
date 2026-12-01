@@ -240,6 +240,10 @@ public class FairAdoptionService {
                         HttpStatus.NOT_FOUND,
                         "Cercadinho não encontrado: " + penId
                 ));
+        for (AdoptionRecord rec : adoptionRecordRepository.findByOriginPenId(penId)) {
+            rec.setOriginPen(null);
+            adoptionRecordRepository.save(rec);
+        }
         fairPenRepository.delete(pen);
     }
 
@@ -450,8 +454,7 @@ public class FairAdoptionService {
                 .findFirst()
                 .map(StaffMember::getName)
                 .filter(name -> name != null && !name.isBlank())
-                .map(name -> name.contains("Equipe VoluntariadPET") ? name : name + " (Equipe VoluntariadPET)")
-                .orElse("Marina Costa (Equipe VoluntariadPET)");
+                .orElse("Coordenação VoluntariadPET");
     }
 
     private String computeSha256Hex(String payload) {

@@ -7,9 +7,12 @@ import br.org.voluntariadpet.api.domain.enums.AnimalSpecies;
 import br.org.voluntariadpet.api.domain.enums.AnimalStatus;
 import br.org.voluntariadpet.api.module.animal.AnimalDtos.AnimalResponse;
 import br.org.voluntariadpet.api.module.animal.AnimalDtos.CreateAnimalRequest;
+import br.org.voluntariadpet.api.repository.AdoptionRecordRepository;
 import br.org.voluntariadpet.api.repository.FairPenAnimalRepository;
 import br.org.voluntariadpet.api.repository.FosterAllocationRepository;
 import br.org.voluntariadpet.api.repository.FosterHomeRepository;
+import br.org.voluntariadpet.api.repository.PetCheckInRepository;
+import br.org.voluntariadpet.api.repository.PreReturnSosAlertRepository;
 import br.org.voluntariadpet.api.repository.RescuedAnimalRepository;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,17 +27,26 @@ public class RescuedAnimalService {
     private final FairPenAnimalRepository penAnimalRepo;
     private final FosterAllocationRepository allocRepo;
     private final FosterHomeRepository homeRepo;
+    private final AdoptionRecordRepository adoptionRepo;
+    private final PetCheckInRepository checkInRepo;
+    private final PreReturnSosAlertRepository sosRepo;
 
     public RescuedAnimalService(
             RescuedAnimalRepository animalRepo,
             FairPenAnimalRepository penAnimalRepo,
             FosterAllocationRepository allocRepo,
-            FosterHomeRepository homeRepo
+            FosterHomeRepository homeRepo,
+            AdoptionRecordRepository adoptionRepo,
+            PetCheckInRepository checkInRepo,
+            PreReturnSosAlertRepository sosRepo
     ) {
         this.animalRepo = animalRepo;
         this.penAnimalRepo = penAnimalRepo;
         this.allocRepo = allocRepo;
         this.homeRepo = homeRepo;
+        this.adoptionRepo = adoptionRepo;
+        this.checkInRepo = checkInRepo;
+        this.sosRepo = sosRepo;
     }
 
     @Transactional(readOnly = true)
@@ -101,16 +113,48 @@ public class RescuedAnimalService {
     public Map<String, String> deleteAnimal(String id) {
         RescuedAnimal pet = animalRepo.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Pet nao localizado: " + id));
-        penAnimalRepo.findByAnimalId(id).ifPresent(penAnimalRepo::delete);
-        allocRepo.findByAnimalIdAndIsActiveTrue(id).ifPresent(alloc -> {
+        penAnimalRepo.findByAnimalId(id).ifPresent(pa -> {
+            if (pa.getFairPen() != null && pa.getFairPen().getAnimals() != null) {
+                pa.getFairPen().getAnimals().removeIf(item -> item.getId().equals(pa.getId()));
+            }
+            penAnimalRepo.delete(pa);
+            penAnimalRepo.flush();
+        });
+
+        for (var alloc : allocRepo.findByAnimalId(id)) {
             if (alloc.getFosterHome() != null) {
                 var home = alloc.getFosterHome();
-                home.setOccupied(Math.max(0, home.getOccupied() - 1));
+                if (home.getAllocations() != null) {
+                    home.getAllocations().removeIf(item -> item.getId().equals(alloc.getId()));
+                }
+                if (alloc.isActive()) {
+                    home.setOccupied(Math.max(0, home.getOccupied() - 1));
+                }
                 homeRepo.save(home);
             }
             allocRepo.delete(alloc);
+        }
+        allocRepo.flush();
+
+        for (var ci : checkInRepo.findByAnimalId(id)) {
+            ci.setAnimal(null);
+            ci.setAdoptionRecord(null);
+            checkInRepo.save(ci);
+        }
+
+        for (var sos : sosRepo.findByAnimalId(id)) {
+            sos.setAnimal(null);
+            sos.setAdoptionRecord(null);
+            sosRepo.save(sos);
+        }
+
+        adoptionRepo.findByAnimalId(id).ifPresent(ad -> {
+            adoptionRepo.delete(ad);
+            adoptionRepo.flush();
         });
+
         animalRepo.delete(pet);
+        animalRepo.flush();
         return Map.of("deletedId", id, "status", "DELETED");
     }
 

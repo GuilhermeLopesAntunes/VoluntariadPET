@@ -194,6 +194,22 @@ public class PostAdoptionService {
         return toSosAlertResponse(savedAlert);
     }
 
+    @Transactional
+    public void deletePetCheckIn(String checkInId) {
+        if (!petCheckInRepository.existsById(checkInId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Check-in não encontrado: " + checkInId);
+        }
+        petCheckInRepository.deleteById(checkInId);
+    }
+
+    @Transactional
+    public void deleteSosAlert(String alertId) {
+        if (!preReturnSosAlertRepository.existsById(alertId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Alerta SOS não encontrado: " + alertId);
+        }
+        preReturnSosAlertRepository.deleteById(alertId);
+    }
+
     private String formatWhatsappNumberWith55(String rawPhone) {
         String digits = (rawPhone == null ? "" : rawPhone).replaceAll("\\D", "");
         if (digits.isEmpty()) {

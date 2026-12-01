@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.module.staff;
 
+import br.org.voluntariadpet.api.config.StaffTokenService;
 import br.org.voluntariadpet.api.domain.entity.OngBrandingConfig;
 import br.org.voluntariadpet.api.domain.entity.StaffAccessRequest;
 import br.org.voluntariadpet.api.domain.entity.StaffMember;
@@ -9,13 +10,16 @@ import br.org.voluntariadpet.api.module.staff.StaffDtos.AccessRequestResponse;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.BrandingConfigDto;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.LoginRequest;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.LoginResponse;
+import br.org.voluntariadpet.api.module.staff.StaffDtos.StaffMemberItemResponse;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.StaffProfileResponse;
+import br.org.voluntariadpet.api.module.staff.StaffDtos.UpdateMemberRequest;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.UpdateProfileRequest;
 import br.org.voluntariadpet.api.repository.OngBrandingConfigRepository;
 import br.org.voluntariadpet.api.repository.StaffAccessRequestRepository;
 import br.org.voluntariadpet.api.repository.StaffMemberRepository;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,15 +32,18 @@ public class StaffService {
     private final StaffMemberRepository staffRepo;
     private final StaffAccessRequestRepository requestRepo;
     private final OngBrandingConfigRepository brandingRepo;
+    private final StaffTokenService tokenService;
 
     public StaffService(
             StaffMemberRepository staffRepo,
             StaffAccessRequestRepository requestRepo,
-            OngBrandingConfigRepository brandingRepo
+            OngBrandingConfigRepository brandingRepo,
+            StaffTokenService tokenService
     ) {
         this.staffRepo = staffRepo;
         this.requestRepo = requestRepo;
         this.brandingRepo = brandingRepo;
+        this.tokenService = tokenService;
     }
 
     @Transactional(readOnly = true)
@@ -69,6 +76,8 @@ public class StaffService {
             throw new IllegalArgumentException("PIN incorreto para o WhatsApp informado.");
         }
 
+        String token = tokenService.issueToken(member.getId(), member.getPhone());
+
         return new LoginResponse(
                 member.getId(),
                 member.getName(),
@@ -76,7 +85,8 @@ public class StaffService {
                 member.getPhotoUrl(),
                 member.getDdi(),
                 member.getPhone(),
-                true
+                true,
+                token
         );
     }
 
@@ -133,7 +143,7 @@ public class StaffService {
 
         StaffMember member = findMemberByPhoneDigits(ddi, phone, digits).orElse(null);
         if (member != null) {
-            member.setPinHash(pin);
+            member.resetPin(pin);
             member.setActive(true);
             if (req.getVolunteerName() != null && !req.getVolunteerName().isBlank()) {
                 member.setName(req.getVolunteerName());
@@ -149,13 +159,82 @@ public class StaffService {
                     .ddi(ddi)
                     .phone(phone)
                     .whatsappNumber(digits)
-                    .pinHash(pin)
+                    .pinHash(StaffTokenService.hashPin(pin))
                     .isActive(true)
                     .build());
         }
 
         req.setStatus(AccessRequestStatus.APROVADO);
         return toRequestResponse(requestRepo.save(req));
+    }
+
+    @Transactional(readOnly = true)
+    public List<StaffMemberItemResponse> listStaffMembers() {
+        return staffRepo.findAll().stream()
+                .map(m -> new StaffMemberItemResponse(
+                        m.getId(),
+                        m.getName(),
+                        m.getRoles(),
+                        m.getPhotoUrl(),
+                        m.getDdi(),
+                        m.getPhone(),
+                        m.isActive()
+                ))
+                .toList();
+    }
+
+    @Transactional
+    public StaffMemberItemResponse updateStaffMember(String memberId, UpdateMemberRequest req) {
+        StaffMember m = staffRepo.findById(memberId)
+                .orElseThrow(() -> new IllegalArgumentException("Membro da equipe não encontrado: " + memberId));
+        if (req.name() != null && !req.name().isBlank()) {
+            m.setName(req.name().trim());
+        }
+        if (req.roles() != null && !req.roles().isBlank()) {
+            m.setRoles(req.roles().trim());
+        }
+        if (req.newPin() != null && req.newPin().trim().matches("\\d{4}")) {
+            m.resetPin(req.newPin().trim());
+        }
+        if (req.isActive() != null) {
+            if (!req.isActive()) {
+                long activeOthers = staffRepo.findAll().stream()
+                        .filter(other -> other.isActive() && !other.getId().equals(memberId))
+                        .count();
+                if (activeOthers == 0) {
+                    throw new IllegalArgumentException("Não é possível desativar o único administrador ativo da ONG.");
+                }
+            }
+            m.setActive(req.isActive());
+        }
+        StaffMember saved = staffRepo.save(m);
+        return new StaffMemberItemResponse(
+                saved.getId(), saved.getName(), saved.getRoles(), saved.getPhotoUrl(),
+                saved.getDdi(), saved.getPhone(), saved.isActive()
+        );
+    }
+
+    @Transactional
+    public Map<String, String> deleteStaffMember(String memberId, String currentStaffId) {
+        if (memberId.equals(currentStaffId)) {
+            throw new IllegalArgumentException("Você não pode excluir a própria conta enquanto está logado.");
+        }
+        StaffMember target = staffRepo.findById(memberId)
+                .orElseThrow(() -> new IllegalArgumentException("Membro da equipe não encontrado: " + memberId));
+        long activeOthers = staffRepo.findAll().stream()
+                .filter(other -> other.isActive() && !other.getId().equals(memberId))
+                .count();
+        if (activeOthers == 0) {
+            throw new IllegalArgumentException("Não é possível remover o único administrador ativo da ONG.");
+        }
+        requestRepo.findAll().forEach(r -> {
+            if (r.getReviewedByStaff() != null && memberId.equals(r.getReviewedByStaff().getId())) {
+                r.setReviewedByStaff(null);
+                requestRepo.save(r);
+            }
+        });
+        staffRepo.delete(target);
+        return Map.of("deletedId", memberId, "status", "DELETED");
     }
 
     @Transactional

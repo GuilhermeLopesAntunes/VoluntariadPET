@@ -2,6 +2,7 @@ package br.org.voluntariadpet.api.module.staff;
 
 import br.org.voluntariadpet.api.config.DataSeeder;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.*;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.*;
@@ -70,5 +71,27 @@ public class StaffController {
     @PutMapping("/branding")
     public BrandingConfigDto atualizarPersonalizacaoOng(@RequestBody BrandingConfigDto payload) {
         return staffSvc.updateBrandingConfig(payload);
+    }
+
+    @GetMapping("/members")
+    public List<StaffMemberItemResponse> listarMembrosEquipe() {
+        return staffSvc.listStaffMembers();
+    }
+
+    @PutMapping("/members/{memberId}")
+    public StaffMemberItemResponse atualizarMembroEquipe(
+            @PathVariable String memberId,
+            @RequestBody UpdateMemberRequest payload
+    ) {
+        return staffSvc.updateStaffMember(memberId, payload);
+    }
+
+    @DeleteMapping("/members/{memberId}")
+    public Map<String, String> removerMembroEquipe(
+            @PathVariable String memberId,
+            HttpServletRequest request
+    ) {
+        String currentStaffId = (String) request.getAttribute("authenticatedStaffId");
+        return staffSvc.deleteStaffMember(memberId, currentStaffId);
     }
 }

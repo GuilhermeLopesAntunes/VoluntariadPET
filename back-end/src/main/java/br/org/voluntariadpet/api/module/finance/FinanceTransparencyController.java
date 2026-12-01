@@ -61,9 +61,45 @@ public class FinanceTransparencyController {
         return finSvc.getTransparencyReport(monthId);
     }
 
+    @PostMapping("/transparency/reports")
+    public MonthlyReportResponse abrirNovoMesContabil(@RequestBody CreateMonthlyReportRequest payload) {
+        return finSvc.createMonthlyReport(payload);
+    }
+
+    @PostMapping("/transparency/incomes")
+    public MonthlyReportResponse lancarNovaEntrada(@RequestBody CreateIncomeRequest payload) {
+        return finSvc.launchIncome(payload);
+    }
+
+    @PutMapping("/transparency/incomes/{incomeId}")
+    public MonthlyReportResponse atualizarEntrada(
+            @PathVariable String incomeId,
+            @RequestBody CreateIncomeRequest payload
+    ) {
+        return finSvc.updateIncome(incomeId, payload);
+    }
+
+    @DeleteMapping("/transparency/incomes/{incomeId}")
+    public MonthlyReportResponse excluirEntrada(@PathVariable String incomeId) {
+        return finSvc.deleteIncome(incomeId);
+    }
+
     @PostMapping("/transparency/expenses")
     public MonthlyReportResponse lancarNovaDespesa(@RequestBody CreateExpenseRequest payload) {
         return finSvc.launchExpense(payload);
+    }
+
+    @PutMapping("/transparency/expenses/{expenseId}")
+    public MonthlyReportResponse atualizarDespesa(
+            @PathVariable String expenseId,
+            @RequestBody CreateExpenseRequest payload
+    ) {
+        return finSvc.updateExpense(expenseId, payload);
+    }
+
+    @DeleteMapping("/transparency/expenses/{expenseId}")
+    public MonthlyReportResponse excluirDespesa(@PathVariable String expenseId) {
+        return finSvc.deleteExpense(expenseId);
     }
 
     @GetMapping("/telegram-bot")
