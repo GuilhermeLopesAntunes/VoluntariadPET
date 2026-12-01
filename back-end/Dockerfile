@@ -20,8 +20,9 @@ FROM eclipse-temurin:21-jre-alpine
 
 WORKDIR /app
 
-# Configura timezone padrão para o Brasil
+# Configura timezone padrão para o Brasil e limite de heap
 ENV TZ=America/Sao_Paulo
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0"
 
 # Cria usuário não-root por segurança
 RUN addgroup -S spring && adduser -S spring -G spring
@@ -31,4 +32,7 @@ COPY --from=builder /app/target/*.jar app.jar
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
+  CMD wget -qO- http://localhost:8080/api/health || exit 1
+
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]

@@ -16,7 +16,8 @@ public final class StaffDtos {
             String ddi,
             String phone,
             boolean authenticated,
-            String token
+            String token,
+            String systemRole
     ) {
     }
 
@@ -24,7 +25,8 @@ public final class StaffDtos {
             String name,
             String roles,
             String newPin,
-            Boolean isActive
+            Boolean isActive,
+            String systemRole
     ) {
     }
 
@@ -35,7 +37,8 @@ public final class StaffDtos {
             String photoUrl,
             String ddi,
             String phone,
-            boolean isActive
+            boolean isActive,
+            String systemRole
     ) {
     }
 
@@ -71,7 +74,8 @@ public final class StaffDtos {
             String photoUrl,
             String ddi,
             String phone,
-            String whatsappNumber
+            String whatsappNumber,
+            String systemRole
     ) {
     }
 

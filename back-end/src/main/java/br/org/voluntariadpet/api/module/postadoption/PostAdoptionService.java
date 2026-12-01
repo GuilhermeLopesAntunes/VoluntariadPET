@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.module.postadoption;
 
+import br.org.voluntariadpet.api.config.MediaValidationUtil;
 import br.org.voluntariadpet.api.domain.entity.AdoptionJourneyPhase;
 import br.org.voluntariadpet.api.domain.entity.AdoptionRecord;
 import br.org.voluntariadpet.api.domain.entity.PetCheckIn;
@@ -18,6 +19,7 @@ import br.org.voluntariadpet.api.repository.AdoptionRecordRepository;
 import br.org.voluntariadpet.api.repository.PetCheckInRepository;
 import br.org.voluntariadpet.api.repository.PreReturnSosAlertRepository;
 import br.org.voluntariadpet.api.repository.RescuedAnimalRepository;
+import br.org.voluntariadpet.api.repository.StaffMemberRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -40,6 +42,7 @@ public class PostAdoptionService {
     private final PreReturnSosAlertRepository preReturnSosAlertRepository;
     private final RescuedAnimalRepository rescuedAnimalRepository;
     private final AdoptionRecordRepository adoptionRecordRepository;
+    private final StaffMemberRepository staffMemberRepository;
 
     @Transactional(readOnly = true)
     public List<JourneyPhaseResponse> listJourneyPhases() {
@@ -65,6 +68,8 @@ public class PostAdoptionService {
         if (req.tutorName() == null || req.tutorName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o nome do tutor para o Pet Check-in.");
         }
+
+        MediaValidationUtil.validateImageOrDataUrl(req.photo(), "foto do check-in");
 
         RescuedAnimal animal = null;
         AdoptionRecord adoptionRecord = null;
@@ -95,7 +100,7 @@ public class PostAdoptionService {
                 .statusBadge(statusBadge)
                 .isAttentionRequired(req.isAttention())
                 .highlights(highlights)
-                .photoUrl(req.photo())
+                .photoUrl(req.photo() != null && !req.photo().isBlank() ? req.photo() : null)
                 .note(req.note() != null ? req.note().trim() : "")
                 .sentAt(now)
                 .sentAtLabel("Agora mesmo")
@@ -162,19 +167,26 @@ public class PostAdoptionService {
     }
 
     @Transactional
-    public SosAlertResponse resolveSosAlert(String alertId) {
+    public SosAlertResponse resolveSosAlert(String alertId, String resolvedByStaffId) {
         PreReturnSosAlert alert = preReturnSosAlertRepository.findById(alertId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Alerta SOS não encontrado: " + alertId
                 ));
 
+        // Idempotente: se já foi resolvido, retorna sem duplicar PetCheckIn
+        if (alert.getStatus() == SosAlertStatus.ACOLHIDO_RESOLVIDO) {
+            return toSosAlertResponse(alert);
+        }
+
         LocalDateTime now = LocalDateTime.now();
         alert.setStatus(SosAlertStatus.ACOLHIDO_RESOLVIDO);
         alert.setResolvedAt(now);
+        if (resolvedByStaffId != null && !resolvedByStaffId.isBlank()) {
+            staffMemberRepository.findById(resolvedByStaffId).ifPresent(alert::setResolvedByStaff);
+        }
         PreReturnSosAlert savedAlert = preReturnSosAlertRepository.save(alert);
 
-        // Cria automaticamente um registro histórico em PetCheckIn
         PetCheckIn historicalCheckIn = PetCheckIn.builder()
                 .adoptionRecord(alert.getAdoptionRecord())
                 .animal(alert.getAnimal())
@@ -210,12 +222,15 @@ public class PostAdoptionService {
         preReturnSosAlertRepository.deleteById(alertId);
     }
 
-    private String formatWhatsappNumberWith55(String rawPhone) {
+    public static String formatWhatsappNumberWith55(String rawPhone) {
         String digits = (rawPhone == null ? "" : rawPhone).replaceAll("\\D", "");
         if (digits.isEmpty()) {
-            return "55";
+            return "";
         }
-        return digits.startsWith("55") ? digits : "55" + digits;
+        if (digits.length() <= 11) {
+            return "55" + digits;
+        }
+        return digits;
     }
 
     private String formatAnimalPetInfo(RescuedAnimal animal) {

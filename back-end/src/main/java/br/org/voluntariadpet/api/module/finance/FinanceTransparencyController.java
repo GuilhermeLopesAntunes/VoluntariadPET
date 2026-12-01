@@ -128,7 +128,10 @@ public class FinanceTransparencyController {
     }
 
     @PostMapping("/telegram-bot/webhook")
-    public Map<String, Object> receberWebhookTelegram(@RequestBody Map<String, Object> update) {
-        return finSvc.processTelegramWebhook(update);
+    public Map<String, Object> receberWebhookTelegram(
+            @RequestBody Map<String, Object> update,
+            @RequestHeader(value = "X-Telegram-Bot-Api-Secret-Token", required = false) String secretToken
+    ) {
+        return finSvc.processTelegramWebhook(update, secretToken);
     }
 }

@@ -5,6 +5,7 @@ import br.org.voluntariadpet.api.module.postadoption.PostAdoptionDtos.CreateSosA
 import br.org.voluntariadpet.api.module.postadoption.PostAdoptionDtos.JourneyPhaseResponse;
 import br.org.voluntariadpet.api.module.postadoption.PostAdoptionDtos.PetCheckInResponse;
 import br.org.voluntariadpet.api.module.postadoption.PostAdoptionDtos.SosAlertResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -53,8 +54,12 @@ public class PostAdoptionController {
     }
 
     @PatchMapping("/sos-alerts/{alertId}/resolve")
-    public ResponseEntity<SosAlertResponse> resolveSosAlert(@PathVariable String alertId) {
-        return ResponseEntity.ok(postAdoptionService.resolveSosAlert(alertId));
+    public ResponseEntity<SosAlertResponse> resolveSosAlert(
+            @PathVariable String alertId,
+            HttpServletRequest request
+    ) {
+        String staffId = (String) request.getAttribute("authenticatedStaffId");
+        return ResponseEntity.ok(postAdoptionService.resolveSosAlert(alertId, staffId));
     }
 
     @DeleteMapping("/check-ins/{checkInId}")

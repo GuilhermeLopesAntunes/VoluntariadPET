@@ -1,24 +1,42 @@
 package br.org.voluntariadpet.api;
 
+import br.org.voluntariadpet.api.config.LoginRateLimiter;
+import br.org.voluntariadpet.api.config.MediaValidationUtil;
 import br.org.voluntariadpet.api.config.StaffTokenService;
 import br.org.voluntariadpet.api.domain.entity.ExpenseRecord;
 import br.org.voluntariadpet.api.domain.entity.IncomeRecord;
 import br.org.voluntariadpet.api.domain.entity.MonthlyTransparencyReport;
 import br.org.voluntariadpet.api.domain.entity.StaffMember;
 import br.org.voluntariadpet.api.domain.enums.ExpenseCategoryKey;
+import br.org.voluntariadpet.api.domain.enums.StaffRole;
+import br.org.voluntariadpet.api.module.finance.FinanceTransparencyService;
 import br.org.voluntariadpet.api.module.finance.PixBrCodeGenerator;
+import br.org.voluntariadpet.api.module.postadoption.PostAdoptionService;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 class VoluntariadPetDomainTest {
 
+    private static final String TEST_SECRET = "voluntariadpet-unit-test-hmac-secret-key-min-32-bytes";
+
     @Test
-    void shouldGenerateValidEmvPixPayloadWithCrc16() {
-        String code = PixBrCodeGenerator.generateDefaultOngCode("COTARACAO15", BigDecimal.valueOf(135.00));
+    void shouldGenerateValidEmvPixPayloadWithCrc16AndNormalizedAccents() {
+        String code = PixBrCodeGenerator.generatePayload(
+                FinanceTransparencyService.normalizePixKey("+55 (38) 99754-6258"),
+                "Associação São José Pet",
+                "São Paulo",
+                "COTARACAO15",
+                BigDecimal.valueOf(135.00)
+        );
         Assertions.assertNotNull(code);
         Assertions.assertTrue(code.startsWith("000201"));
         Assertions.assertTrue(code.contains("br.gov.bcb.pix"));
+        Assertions.assertTrue(code.contains("+5538997546258"));
+        Assertions.assertTrue(code.contains("ASSOCIACAO SAO JOSE PET"));
+        Assertions.assertTrue(code.contains("SAO PAULO"));
         Assertions.assertTrue(code.contains("135.00"));
         Assertions.assertTrue(code.contains("6304"));
         Assertions.assertEquals(4, code.substring(code.indexOf("6304") + 4).length());
@@ -50,9 +68,9 @@ class VoluntariadPetDomainTest {
     }
 
     @Test
-    void shouldAuthenticateActiveStaffPinWithSha256Hash() {
+    void shouldAuthenticateActiveStaffPinWithBcryptAndIncrementTokenVersionOnReset() {
         String hashed = StaffTokenService.hashPin("4357");
-        Assertions.assertTrue(hashed.startsWith("sha256:"));
+        Assertions.assertTrue(hashed.startsWith("$2a$") || hashed.startsWith("$2b$") || hashed.startsWith("$2y$"));
         Assertions.assertNotEquals("4357", hashed);
 
         StaffMember admin = StaffMember.builder()
@@ -61,26 +79,84 @@ class VoluntariadPetDomainTest {
                 .phone("(38) 99754-6258")
                 .whatsappNumber("5538997546258")
                 .pinHash(hashed)
+                .systemRole(StaffRole.ADMIN)
+                .tokenVersion(1)
                 .isActive(true)
                 .build();
 
         Assertions.assertTrue(admin.authenticate("4357"));
         Assertions.assertFalse(admin.authenticate("1234"));
+        Assertions.assertEquals(1, admin.getTokenVersion());
 
         admin.resetPin("9876");
-        Assertions.assertTrue(admin.getPinHash().startsWith("sha256:"));
+        Assertions.assertTrue(admin.getPinHash().startsWith("$2a$") || admin.getPinHash().startsWith("$2b$"));
+        Assertions.assertEquals(2, admin.getTokenVersion());
         Assertions.assertTrue(admin.authenticate("9876"));
         Assertions.assertFalse(admin.authenticate("4357"));
     }
 
     @Test
-    void shouldIssueAndValidateStatelessStaffBearerToken() {
-        StaffTokenService tokenService = new StaffTokenService();
-        String token = tokenService.issueToken("staff-admin", "(38) 99754-6258");
+    void shouldIssueAndValidateStatelessStaffBearerTokenWithVersionClaims() {
+        Assertions.assertThrows(IllegalStateException.class, () -> new StaffTokenService("short-secret"));
+
+        StaffTokenService tokenService = new StaffTokenService(TEST_SECRET);
+        String token = tokenService.issueToken("staff-admin", 2);
 
         Assertions.assertNotNull(token);
-        Assertions.assertEquals("staff-admin", tokenService.validateAndExtractStaffId(token));
-        Assertions.assertNull(tokenService.validateAndExtractStaffId(token + "tampered"));
-        Assertions.assertNull(tokenService.validateAndExtractStaffId("invalid-token"));
+        StaffTokenService.TokenClaims claims = tokenService.validateAndExtractClaims(token);
+        Assertions.assertNotNull(claims);
+        Assertions.assertEquals("staff-admin", claims.staffId());
+        Assertions.assertEquals(2, claims.tokenVersion());
+
+        Assertions.assertNull(tokenService.validateAndExtractClaims(token + "tampered"));
+        Assertions.assertNull(tokenService.validateAndExtractClaims("invalid-token"));
+    }
+
+    @Test
+    void shouldBlockAfterFiveFailedLoginAttemptsAndResetOnSuccess() {
+        LoginRateLimiter limiter = new LoginRateLimiter();
+        String key = "127.0.0.1|5538997546258";
+
+        for (int i = 0; i < LoginRateLimiter.MAX_ATTEMPTS; i++) {
+            limiter.checkAllowed(key);
+            limiter.recordFailure(key);
+        }
+
+        ResponseStatusException ex = Assertions.assertThrows(
+                ResponseStatusException.class,
+                () -> limiter.checkAllowed(key)
+        );
+        Assertions.assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatusCode());
+
+        limiter.recordSuccess(key);
+        Assertions.assertDoesNotThrow(() -> limiter.checkAllowed(key));
+    }
+
+    @Test
+    void shouldValidateMediaDataUrlsAndHexColors() {
+        Assertions.assertDoesNotThrow(() -> MediaValidationUtil.validateImageOrDataUrl(null, "foto"));
+        Assertions.assertDoesNotThrow(() -> MediaValidationUtil.validateImageOrDataUrl("https://cdn.ong.org/pet.jpg", "foto"));
+        Assertions.assertDoesNotThrow(() -> MediaValidationUtil.validateImageOrDataUrl("data:image/jpeg;base64,/9j/4AAQSkZJRg==", "foto"));
+        Assertions.assertDoesNotThrow(() -> MediaValidationUtil.validateImageOrDataUrl("data:image/webp;base64,UklGRh4AAABXRUJQ", "foto"));
+
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> MediaValidationUtil.validateImageOrDataUrl("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=", "logo"));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> MediaValidationUtil.validateImageOrDataUrl("javascript:alert(1)", "logo"));
+
+        String oversized = "data:image/png;base64," + "A".repeat(MediaValidationUtil.MAX_DATA_URL_LENGTH + 10);
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> MediaValidationUtil.validateImageOrDataUrl(oversized, "foto"));
+
+        Assertions.assertDoesNotThrow(() -> MediaValidationUtil.validateHexColor("#047857"));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> MediaValidationUtil.validateHexColor("#047857;background:red"));
+    }
+
+    @Test
+    void shouldFormatWhatsappNumberWithDdd55WithoutDroppingCountryCode() {
+        Assertions.assertEquals("", PostAdoptionService.formatWhatsappNumberWith55(""));
+        Assertions.assertEquals("5555991234567", PostAdoptionService.formatWhatsappNumberWith55("(55) 99123-4567"));
+        Assertions.assertEquals("5538997546258", PostAdoptionService.formatWhatsappNumberWith55("(38) 99754-6258"));
+        Assertions.assertEquals("5538997546258", PostAdoptionService.formatWhatsappNumberWith55("+55 (38) 99754-6258"));
     }
 }

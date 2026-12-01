@@ -1,8 +1,11 @@
 package br.org.voluntariadpet.api.domain.entity;
 
 import br.org.voluntariadpet.api.config.StaffTokenService;
+import br.org.voluntariadpet.api.domain.enums.StaffRole;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -43,6 +46,13 @@ public class StaffMember {
 
     private String pinHash;
 
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private StaffRole systemRole = StaffRole.VOLUNTEER;
+
+    @Builder.Default
+    private int tokenVersion = 1;
+
     @Builder.Default
     private boolean isActive = true;
 
@@ -59,6 +69,12 @@ public class StaffMember {
         if (this.ddi == null || this.ddi.isBlank()) {
             this.ddi = "+55";
         }
+        if (this.systemRole == null) {
+            this.systemRole = StaffRole.VOLUNTEER;
+        }
+        if (this.tokenVersion <= 0) {
+            this.tokenVersion = 1;
+        }
     }
 
     public boolean authenticate(String pin) {
@@ -67,15 +83,18 @@ public class StaffMember {
 
     public void updateProfile(String name, String roles, String photoUrl) {
         if (name != null && !name.isBlank()) {
-            this.name = name;
+            this.name = name.trim();
         }
         if (roles != null && !roles.isBlank()) {
-            this.roles = roles;
+            this.roles = roles.trim();
         }
-        this.photoUrl = photoUrl;
+        if (photoUrl != null) {
+            this.photoUrl = photoUrl.isBlank() ? null : photoUrl;
+        }
     }
 
     public void resetPin(String newPin) {
         this.pinHash = StaffTokenService.hashPin(newPin);
+        this.tokenVersion = (this.tokenVersion <= 0 ? 1 : this.tokenVersion) + 1;
     }
 }

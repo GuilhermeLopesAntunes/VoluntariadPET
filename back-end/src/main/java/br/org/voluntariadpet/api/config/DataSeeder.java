@@ -6,10 +6,12 @@ import br.org.voluntariadpet.api.repository.*;
 import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
+@ConditionalOnProperty(name = "app.demo.enabled", havingValue = "true", matchIfMissing = false)
 public class DataSeeder implements CommandLineRunner {
 
     private final StaffMemberRepository staffRepo;
@@ -100,6 +102,25 @@ public class DataSeeder implements CommandLineRunner {
         animalRepo.deleteAll();
         accessRequestRepo.deleteAll();
         staffRepo.deleteAll();
+
+        brandingRepo.flush();
+        reportRepo.flush();
+        contribRepo.flush();
+        quotaRepo.flush();
+        botRepo.flush();
+        checkInRepo.flush();
+        sosRepo.flush();
+        phaseRepo.flush();
+        termRepo.flush();
+        adoptionRecordRepo.flush();
+        penAnimalRepo.flush();
+        penRepo.flush();
+        allocRepo.flush();
+        fosterRepo.flush();
+        animalRepo.flush();
+        accessRequestRepo.flush();
+        staffRepo.flush();
+
         run();
     }
 
@@ -119,7 +140,26 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void seedStaff() {
-        if (staffRepo.count() > 0) return;
+        if (staffRepo.count() > 0) {
+            boolean anyAdmin = staffRepo.findAll().stream()
+                    .anyMatch(m -> m.isActive() && m.getSystemRole() == StaffRole.ADMIN);
+            for (StaffMember m : staffRepo.findAll()) {
+                boolean dirty = false;
+                if (m.getSystemRole() == null) {
+                    m.setSystemRole(("staff-admin".equals(m.getId()) || !anyAdmin) ? StaffRole.ADMIN : StaffRole.VOLUNTEER);
+                    if (m.getSystemRole() == StaffRole.ADMIN) anyAdmin = true;
+                    dirty = true;
+                }
+                if (m.getTokenVersion() <= 0) {
+                    m.setTokenVersion(1);
+                    dirty = true;
+                }
+                if (dirty) {
+                    staffRepo.save(m);
+                }
+            }
+            return;
+        }
         staffRepo.save(StaffMember.builder()
                 .id("staff-admin")
                 .name("Coordenação VoluntariadPET")
@@ -128,6 +168,8 @@ public class DataSeeder implements CommandLineRunner {
                 .phone("(38) 99754-6258")
                 .whatsappNumber("5538997546258")
                 .pinHash(StaffTokenService.hashPin("4357"))
+                .systemRole(StaffRole.ADMIN)
+                .tokenVersion(1)
                 .isActive(true)
                 .build());
     }

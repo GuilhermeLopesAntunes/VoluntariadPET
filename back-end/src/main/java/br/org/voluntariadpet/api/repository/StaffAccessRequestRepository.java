@@ -11,4 +11,6 @@ import java.util.List;
 public interface StaffAccessRequestRepository extends JpaRepository<StaffAccessRequest, String> {
 
     List<StaffAccessRequest> findByStatusOrderByRequestedAtDesc(AccessRequestStatus status);
+
+    List<StaffAccessRequest> findByReviewedByStaffId(String staffId);
 }

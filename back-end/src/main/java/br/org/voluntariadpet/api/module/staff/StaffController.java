@@ -5,29 +5,50 @@ import br.org.voluntariadpet.api.module.staff.StaffDtos.*;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/staff")
 public class StaffController {
 
     private final StaffService staffSvc;
-    private final DataSeeder dataSeeder;
+    private final ObjectProvider<DataSeeder> dataSeederProvider;
+    private final boolean demoEnabled;
 
-    public StaffController(StaffService staffSvc, DataSeeder dataSeeder) {
+    public StaffController(
+            StaffService staffSvc,
+            ObjectProvider<DataSeeder> dataSeederProvider,
+            @Value("${app.demo.enabled:false}") boolean demoEnabled
+    ) {
         this.staffSvc = staffSvc;
-        this.dataSeeder = dataSeeder;
+        this.dataSeederProvider = dataSeederProvider;
+        this.demoEnabled = demoEnabled;
     }
 
     @PostMapping("/reset-demo")
     public Map<String, String> resetDemoDatabase() {
-        dataSeeder.resetAndReseedAll();
+        DataSeeder seeder = dataSeederProvider.getIfAvailable();
+        if (!demoEnabled || seeder == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Restauração de dados de demonstração está desabilitada neste ambiente."
+            );
+        }
+        seeder.resetAndReseedAll();
         return Map.of("status", "RESET_COMPLETE", "message", "Dados iniciais de demonstracao restaurados no MySQL.");
     }
 
     @PostMapping("/login")
-    public LoginResponse authenticateVoluntario(@RequestBody LoginRequest payload) {
-        return staffSvc.login(payload);
+    public LoginResponse authenticateVoluntario(
+            @RequestBody LoginRequest payload,
+            HttpServletRequest request
+    ) {
+        String clientIp = extractClientIp(request);
+        return staffSvc.login(payload, clientIp);
     }
 
     @PostMapping("/access-requests")
@@ -41,26 +62,52 @@ public class StaffController {
     }
 
     @PatchMapping("/access-requests/{requestId}/approve")
-    public AccessRequestResponse aprovarSolicitacaoAcesso(@PathVariable String requestId) {
-        return staffSvc.approveAccessRequest(requestId);
+    public AccessRequestResponse aprovarSolicitacaoAcesso(
+            @PathVariable String requestId,
+            HttpServletRequest request
+    ) {
+        String reviewerId = (String) request.getAttribute("authenticatedStaffId");
+        return staffSvc.approveAccessRequest(requestId, reviewerId);
     }
 
     @PatchMapping("/access-requests/{requestId}/reject")
-    public AccessRequestResponse recusarSolicitacaoAcesso(@PathVariable String requestId) {
-        return staffSvc.rejectAccessRequest(requestId);
+    public AccessRequestResponse recusarSolicitacaoAcesso(
+            @PathVariable String requestId,
+            HttpServletRequest request
+    ) {
+        String reviewerId = (String) request.getAttribute("authenticatedStaffId");
+        return staffSvc.rejectAccessRequest(requestId, reviewerId);
+    }
+
+    @GetMapping("/me")
+    public StaffProfileResponse obterMeuPerfil(HttpServletRequest request) {
+        String currentStaffId = (String) request.getAttribute("authenticatedStaffId");
+        return staffSvc.getProfileById(currentStaffId);
+    }
+
+    @PutMapping("/me")
+    public StaffProfileResponse atualizarMeuPerfil(
+            @RequestBody UpdateProfileRequest payload,
+            HttpServletRequest request
+    ) {
+        String currentStaffId = (String) request.getAttribute("authenticatedStaffId");
+        return staffSvc.updateProfile(currentStaffId, currentStaffId, payload);
     }
 
     @GetMapping("/profile")
-    public StaffProfileResponse obterPerfilAtivo() {
-        return staffSvc.getPrimaryProfile();
+    public StaffProfileResponse obterPerfilAtivo(HttpServletRequest request) {
+        String currentStaffId = (String) request.getAttribute("authenticatedStaffId");
+        return staffSvc.getProfileById(currentStaffId);
     }
 
     @PutMapping("/profile/{id}")
     public StaffProfileResponse atualizarPerfilVoluntario(
             @PathVariable String id,
-            @RequestBody UpdateProfileRequest payload
+            @RequestBody UpdateProfileRequest payload,
+            HttpServletRequest request
     ) {
-        return staffSvc.updateProfile(id, payload);
+        String currentStaffId = (String) request.getAttribute("authenticatedStaffId");
+        return staffSvc.updateProfile(id, currentStaffId, payload);
     }
 
     @GetMapping("/branding")
@@ -93,5 +140,14 @@ public class StaffController {
     ) {
         String currentStaffId = (String) request.getAttribute("authenticatedStaffId");
         return staffSvc.deleteStaffMember(memberId, currentStaffId);
+    }
+
+    private String extractClientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            int commaIdx = forwarded.indexOf(',');
+            return (commaIdx > 0 ? forwarded.substring(0, commaIdx) : forwarded).trim();
+        }
+        return request.getRemoteAddr();
     }
 }

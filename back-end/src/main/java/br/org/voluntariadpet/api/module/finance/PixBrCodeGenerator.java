@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.text.Normalizer;
 import java.util.Locale;
 
 public final class PixBrCodeGenerator {
@@ -63,12 +64,16 @@ public final class PixBrCodeGenerator {
 
     private static String formatTlv(String tag, String val) {
         String safeVal = val != null ? val : "";
-        return String.format("%s%02d%s", tag, safeVal.length(), safeVal);
+        int byteLen = safeVal.getBytes(StandardCharsets.UTF_8).length;
+        return String.format("%s%02d%s", tag, byteLen, safeVal);
     }
 
     private static String sanitizeField(String raw, int maxLen) {
-        String normalized = raw.toUpperCase(Locale.ROOT)
+        String decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+        String normalized = decomposed.toUpperCase(Locale.ROOT)
                 .replaceAll("[^A-Z0-9 ]", "")
+                .replaceAll("\\s+", " ")
                 .trim();
         if (normalized.isEmpty()) {
             normalized = "VOLUNTARIADPET";

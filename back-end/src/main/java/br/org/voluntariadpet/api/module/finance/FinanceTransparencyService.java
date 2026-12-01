@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.module.finance;
 
+import br.org.voluntariadpet.api.config.MediaValidationUtil;
 import br.org.voluntariadpet.api.domain.entity.*;
 import br.org.voluntariadpet.api.domain.enums.ExpenseCategoryKey;
 import br.org.voluntariadpet.api.domain.enums.SponsorshipFrequency;
@@ -7,6 +8,8 @@ import br.org.voluntariadpet.api.module.finance.FinanceDtos.*;
 import br.org.voluntariadpet.api.repository.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -16,8 +19,11 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class FinanceTransparencyService {
@@ -27,19 +33,25 @@ public class FinanceTransparencyService {
     private final TelegramBotConfigRepository botRepo;
     private final TelegramAuthorizedSenderRepository senderRepo;
     private final OngBrandingConfigRepository brandingRepo;
+    private final String telegramWebhookSecret;
+    private final boolean demoEnabled;
 
     public FinanceTransparencyService(
             SponsorshipQuotaRepository quotaRepo,
             MonthlyTransparencyReportRepository reportRepo,
             TelegramBotConfigRepository botRepo,
             TelegramAuthorizedSenderRepository senderRepo,
-            OngBrandingConfigRepository brandingRepo
+            OngBrandingConfigRepository brandingRepo,
+            @Value("${app.telegram.webhook-secret:}") String telegramWebhookSecret,
+            @Value("${app.demo.enabled:false}") boolean demoEnabled
     ) {
         this.quotaRepo = quotaRepo;
         this.reportRepo = reportRepo;
         this.botRepo = botRepo;
         this.senderRepo = senderRepo;
         this.brandingRepo = brandingRepo;
+        this.telegramWebhookSecret = telegramWebhookSecret != null ? telegramWebhookSecret.trim() : "";
+        this.demoEnabled = demoEnabled;
     }
 
     public PixInfoResponse getPixInfo() {
@@ -73,12 +85,36 @@ public class FinanceTransparencyService {
         return parts.length > 0 && !parts[0].isBlank() ? parts[0].trim() : PixBrCodeGenerator.ONG_CITY;
     }
 
+    public static String normalizePixKey(String rawKey) {
+        if (rawKey == null || rawKey.isBlank()) {
+            return PixBrCodeGenerator.ONG_CNPJ;
+        }
+        String trimmed = rawKey.trim();
+        if (trimmed.contains("@")) {
+            return trimmed;
+        }
+        if (trimmed.matches("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")) {
+            return trimmed;
+        }
+        if (trimmed.startsWith("+") && trimmed.matches("^\\+[\\d\\s().-]+$")) {
+            return "+" + trimmed.replaceAll("\\D", "");
+        }
+        if (trimmed.matches("^[\\d\\s().-]+$") && (trimmed.contains("(") || trimmed.contains(" "))) {
+            String digits = trimmed.replaceAll("\\D", "");
+            return digits.length() <= 11 ? "+55" + digits : "+" + digits;
+        }
+        if (trimmed.matches("^[\\d./-]+$")) {
+            return trimmed.replaceAll("\\D", "");
+        }
+        return trimmed;
+    }
+
     private String generateBrandingPixCode(String txid, BigDecimal amount) {
         OngBrandingConfig brand = resolveBranding();
         String rawKey = brand.getPixKey() != null && !brand.getPixKey().isBlank()
                 ? brand.getPixKey().trim()
                 : PixBrCodeGenerator.ONG_CNPJ;
-        String cleanKey = rawKey.matches("^[\\d./-]+$") ? rawKey.replaceAll("\\D", "") : rawKey;
+        String cleanKey = normalizePixKey(rawKey);
         return PixBrCodeGenerator.generatePayload(
                 cleanKey,
                 brand.getOngName(),
@@ -93,6 +129,21 @@ public class FinanceTransparencyService {
                 .max(Comparator.comparing(r -> r.getId() != null ? r.getId() : ""));
     }
 
+    private MonthlyTransparencyReport resolveReportForMutation(String monthId) {
+        if (monthId != null && !monthId.isBlank()) {
+            return reportRepo.findById(monthId.trim())
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Relatório mensal não encontrado: " + monthId.trim()
+                    ));
+        }
+        return findLatestReport()
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Nenhum relatório mensal disponível."
+                ));
+    }
+
     @Transactional(readOnly = true)
     public List<SponsorshipQuotaResponse> listQuotas() {
         return quotaRepo.findAll().stream().map(this::toQuotaDto).toList();
@@ -100,16 +151,26 @@ public class FinanceTransparencyService {
 
     @Transactional
     public SponsorshipQuotaResponse createQuota(CreateQuotaRequest req) {
+        if (req == null || req.title() == null || req.title().isBlank()) {
+            throw new IllegalArgumentException("Informe o título da cota de apadrinhamento.");
+        }
+        if (req.quotaValue() == null || req.quotaValue().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("O valor da cota deve ser maior que R$ 0,00.");
+        }
+        if (req.totalQuotas() <= 0) {
+            throw new IllegalArgumentException("A quantidade total de cotas deve ser maior que zero.");
+        }
+
         String key = (req.categoryKey() == null || req.categoryKey().isBlank()) ? "racao" : req.categoryKey().trim();
         String lbl = (req.categoryLabel() == null || req.categoryLabel().isBlank()) ? "Ração e nutrição" : req.categoryLabel().trim();
         SponsorshipQuota q = SponsorshipQuota.builder()
                 .categoryKey(key)
                 .categoryLabel(lbl)
                 .title(req.title().trim())
-                .impactSummary(req.impactSummary().trim())
+                .impactSummary(req.impactSummary() == null ? "" : req.impactSummary().trim())
                 .description(req.description() == null ? "" : req.description().trim())
-                .quotaValue(req.quotaValue() != null ? req.quotaValue() : BigDecimal.valueOf(90))
-                .totalQuotas(Math.max(1, req.totalQuotas()))
+                .quotaValue(req.quotaValue())
+                .totalQuotas(req.totalQuotas())
                 .sponsoredQuotas(0)
                 .txidPrefix("COTAPET2026")
                 .build();
@@ -119,7 +180,14 @@ public class FinanceTransparencyService {
     @Transactional
     public SponsorshipQuotaResponse updateQuota(String quotaId, CreateQuotaRequest req) {
         SponsorshipQuota q = quotaRepo.findById(quotaId)
-                .orElseThrow(() -> new IllegalArgumentException("Cota nao localizada: " + quotaId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cota não localizada: " + quotaId));
+
+        if (req.quotaValue() != null && req.quotaValue().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("O valor da cota deve ser maior que R$ 0,00.");
+        }
+        if (req.totalQuotas() <= 0) {
+            throw new IllegalArgumentException("A quantidade total de cotas deve ser maior que zero.");
+        }
 
         if (req.categoryKey() != null && !req.categoryKey().isBlank()) {
             q.setCategoryKey(req.categoryKey().trim());
@@ -136,12 +204,10 @@ public class FinanceTransparencyService {
         if (req.description() != null) {
             q.setDescription(req.description().trim());
         }
-        if (req.quotaValue() != null && req.quotaValue().compareTo(BigDecimal.ZERO) > 0) {
+        if (req.quotaValue() != null) {
             q.setQuotaValue(req.quotaValue());
         }
-        if (req.totalQuotas() > 0) {
-            q.setTotalQuotas(Math.max(1, req.totalQuotas()));
-        }
+        q.setTotalQuotas(req.totalQuotas());
 
         return toQuotaDto(quotaRepo.save(q));
     }
@@ -149,7 +215,7 @@ public class FinanceTransparencyService {
     @Transactional
     public Map<String, String> deleteQuota(String quotaId) {
         SponsorshipQuota q = quotaRepo.findById(quotaId)
-                .orElseThrow(() -> new IllegalArgumentException("Cota nao localizada: " + quotaId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cota não localizada: " + quotaId));
         quotaRepo.delete(q);
         return Map.of("deletedId", quotaId, "status", "DELETED");
     }
@@ -157,9 +223,22 @@ public class FinanceTransparencyService {
     @Transactional
     public SponsorshipQuotaResponse sponsorQuota(String quotaId, ConfirmSponsorshipRequest req) {
         SponsorshipQuota quota = quotaRepo.findById(quotaId)
-                .orElseThrow(() -> new IllegalArgumentException("Cota nao localizada: " + quotaId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cota não localizada: " + quotaId));
 
-        int qty = Math.max(1, req.quantity());
+        if (req == null || req.name() == null || req.name().isBlank()) {
+            throw new IllegalArgumentException("Informe o nome do padrinho/apoiador.");
+        }
+        int qty = req.quantity();
+        if (qty <= 0) {
+            throw new IllegalArgumentException("A quantidade de cotas deve ser pelo menos 1.");
+        }
+        if (quota.getSponsoredQuotas() + qty > quota.getTotalQuotas()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Quantidade solicitada excede o saldo disponível de cotas (" + quota.getRemainingQuotas() + " restante(s))."
+            );
+        }
+
         BigDecimal total = quota.getQuotaValue().multiply(BigDecimal.valueOf(qty));
         boolean mensal = req.frequency() != null && req.frequency().toLowerCase().contains("mensal");
 
@@ -208,7 +287,7 @@ public class FinanceTransparencyService {
     public MonthlyReportResponse getTransparencyReport(String monthId) {
         return reportRepo.findById(monthId)
                 .map(this::toReportDto)
-                .orElseThrow(() -> new IllegalArgumentException("Relatorio nao encontrado: " + monthId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Relatório não encontrado: " + monthId));
     }
 
     @Transactional
@@ -242,17 +321,14 @@ public class FinanceTransparencyService {
 
     @Transactional
     public MonthlyReportResponse launchIncome(CreateIncomeRequest req) {
-        MonthlyTransparencyReport rep = (req.monthId() != null && !req.monthId().isBlank())
-                ? reportRepo.findById(req.monthId().trim()).orElseGet(() -> findLatestReport()
-                        .orElseThrow(() -> new IllegalArgumentException("Nenhum relatorio mensal disponivel.")))
-                : findLatestReport().orElseThrow(() -> new IllegalArgumentException("Nenhum relatorio mensal disponivel."));
-
-        if (req.source() == null || req.source().isBlank()) {
+        if (req == null || req.source() == null || req.source().isBlank()) {
             throw new IllegalArgumentException("Informe a origem da entrada ou doação.");
         }
         if (req.amount() == null || req.amount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Informe um valor maior que R$ 0,00.");
         }
+
+        MonthlyTransparencyReport rep = resolveReportForMutation(req.monthId());
 
         IncomeRecord inc = IncomeRecord.builder()
                 .report(rep)
@@ -271,20 +347,27 @@ public class FinanceTransparencyService {
 
     @Transactional
     public MonthlyReportResponse updateIncome(String incomeId, CreateIncomeRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("Dados da entrada inválidos.");
+        }
+        if (req.amount() != null && req.amount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Informe um valor maior que R$ 0,00.");
+        }
+
         MonthlyTransparencyReport targetRep = reportRepo.findAll().stream()
                 .filter(r -> r.getIncomes() != null && r.getIncomes().stream().anyMatch(i -> incomeId.equals(i.getId())))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Entrada nao localizada: " + incomeId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Entrada não localizada: " + incomeId));
 
         IncomeRecord inc = targetRep.getIncomes().stream()
                 .filter(i -> incomeId.equals(i.getId()))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Entrada nao localizada: " + incomeId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Entrada não localizada: " + incomeId));
 
         if (req.date() != null && !req.date().isBlank()) inc.setDateLabel(req.date().trim());
         if (req.source() != null && !req.source().isBlank()) inc.setSource(req.source().trim());
         if (req.note() != null) inc.setNote(req.note().trim());
-        if (req.amount() != null && req.amount().compareTo(BigDecimal.ZERO) > 0) inc.setAmount(req.amount());
+        if (req.amount() != null) inc.setAmount(req.amount());
 
         targetRep.setUpdatedAtLabel("Atualizado agora mesmo");
         targetRep.recalculateSummary();
@@ -296,9 +379,12 @@ public class FinanceTransparencyService {
         MonthlyTransparencyReport targetRep = reportRepo.findAll().stream()
                 .filter(r -> r.getIncomes() != null && r.getIncomes().stream().anyMatch(i -> incomeId.equals(i.getId())))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Entrada nao localizada: " + incomeId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Entrada não localizada: " + incomeId));
 
-        targetRep.getIncomes().removeIf(i -> incomeId.equals(i.getId()));
+        boolean removed = targetRep.getIncomes().removeIf(i -> incomeId.equals(i.getId()));
+        if (removed) {
+            targetRep.setDonorsCount(Math.max(0, targetRep.getDonorsCount() - 1));
+        }
         targetRep.setUpdatedAtLabel("Atualizado agora mesmo");
         targetRep.recalculateSummary();
         return toReportDto(reportRepo.save(targetRep));
@@ -306,27 +392,35 @@ public class FinanceTransparencyService {
 
     @Transactional
     public MonthlyReportResponse launchExpense(CreateExpenseRequest req) {
-        MonthlyTransparencyReport rep = (req.monthId() != null && !req.monthId().isBlank())
-                ? reportRepo.findById(req.monthId().trim()).orElseGet(() -> findLatestReport()
-                        .orElseThrow(() -> new IllegalArgumentException("Nenhum relatorio mensal disponivel.")))
-                : findLatestReport().orElseThrow(() -> new IllegalArgumentException("Nenhum relatorio mensal disponivel."));
+        if (req == null || req.title() == null || req.title().isBlank()) {
+            throw new IllegalArgumentException("Informe a descrição da despesa.");
+        }
+        if (req.supplier() == null || req.supplier().isBlank()) {
+            throw new IllegalArgumentException("Informe o fornecedor ou clínica.");
+        }
+        if (req.amount() == null || req.amount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Informe um valor de despesa maior que R$ 0,00.");
+        }
+        MediaValidationUtil.validateImageOrDataUrl(req.receiptPhoto(), "comprovante fiscal");
+
+        MonthlyTransparencyReport rep = resolveReportForMutation(req.monthId());
 
         ExpenseCategoryKey catKey = parseCatKey(req.categoryKey());
         String catLabel = formatCatLabel(catKey);
 
         ExpenseRecord exp = ExpenseRecord.builder()
                 .report(rep)
-                .dateLabel(req.date() == null || req.date().isBlank() ? "Hoje" : req.date())
+                .dateLabel(req.date() == null || req.date().isBlank() ? "Hoje" : req.date().trim())
                 .categoryKey(catKey)
                 .categoryLabel(catLabel)
                 .title(req.title().trim())
                 .supplierName(req.supplier().trim())
-                .supplierCnpj(req.supplierCnpj() == null || req.supplierCnpj().isBlank() ? "24.819.302/0001-44" : req.supplierCnpj())
-                .invoiceCode(req.invoiceCode() == null || req.invoiceCode().isBlank() ? "NF-e #000.419.880" : req.invoiceCode())
-                .destination(req.destination() == null || req.destination().isBlank() ? "Animais acolhidos pela ONG" : req.destination())
+                .supplierCnpj(req.supplierCnpj() == null || req.supplierCnpj().isBlank() ? "Não informado" : req.supplierCnpj().trim())
+                .invoiceCode(req.invoiceCode() == null || req.invoiceCode().isBlank() ? "" : req.invoiceCode().trim())
+                .destination(req.destination() == null || req.destination().isBlank() ? "Animais acolhidos pela ONG" : req.destination().trim())
                 .amount(req.amount())
-                .verifiedBy(req.verifiedBy() == null || req.verifiedBy().isBlank() ? "Coordenação · Equipe Financeira" : req.verifiedBy())
-                .receiptPhotoUrl(req.receiptPhoto())
+                .verifiedBy(req.verifiedBy() == null || req.verifiedBy().isBlank() ? "Coordenação · Equipe Financeira" : req.verifiedBy().trim())
+                .receiptPhotoUrl(req.receiptPhoto() != null && !req.receiptPhoto().isBlank() ? req.receiptPhoto() : null)
                 .receiptItems(req.receiptItems() == null || req.receiptItems().isEmpty()
                         ? List.of(req.title().trim() + " — R$ " + req.amount())
                         : req.receiptItems())
@@ -341,15 +435,25 @@ public class FinanceTransparencyService {
 
     @Transactional
     public MonthlyReportResponse updateExpense(String expenseId, CreateExpenseRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("Dados da despesa inválidos.");
+        }
+        if (req.amount() != null && req.amount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Informe um valor de despesa maior que R$ 0,00.");
+        }
+        if (req.receiptPhoto() != null && !req.receiptPhoto().isBlank()) {
+            MediaValidationUtil.validateImageOrDataUrl(req.receiptPhoto(), "comprovante fiscal");
+        }
+
         MonthlyTransparencyReport targetRep = reportRepo.findAll().stream()
                 .filter(r -> r.getExpenses() != null && r.getExpenses().stream().anyMatch(e -> expenseId.equals(e.getId())))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Despesa nao localizada: " + expenseId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Despesa não localizada: " + expenseId));
 
         ExpenseRecord exp = targetRep.getExpenses().stream()
                 .filter(e -> expenseId.equals(e.getId()))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Despesa nao localizada: " + expenseId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Despesa não localizada: " + expenseId));
 
         if (req.categoryKey() != null && !req.categoryKey().isBlank()) {
             ExpenseCategoryKey catKey = parseCatKey(req.categoryKey());
@@ -365,20 +469,20 @@ public class FinanceTransparencyService {
         if (req.supplier() != null && !req.supplier().isBlank()) {
             exp.setSupplierName(req.supplier().trim());
         }
-        if (req.supplierCnpj() != null && !req.supplierCnpj().isBlank()) {
-            exp.setSupplierCnpj(req.supplierCnpj().trim());
+        if (req.supplierCnpj() != null) {
+            exp.setSupplierCnpj(req.supplierCnpj().isBlank() ? "Não informado" : req.supplierCnpj().trim());
         }
-        if (req.invoiceCode() != null && !req.invoiceCode().isBlank()) {
+        if (req.invoiceCode() != null) {
             exp.setInvoiceCode(req.invoiceCode().trim());
         }
         if (req.destination() != null && !req.destination().isBlank()) {
             exp.setDestination(req.destination().trim());
         }
-        if (req.amount() != null && req.amount().compareTo(BigDecimal.ZERO) > 0) {
+        if (req.amount() != null) {
             exp.setAmount(req.amount());
         }
         if (req.receiptPhoto() != null) {
-            exp.setReceiptPhotoUrl(req.receiptPhoto());
+            exp.setReceiptPhotoUrl(req.receiptPhoto().isBlank() ? null : req.receiptPhoto());
         }
         if (req.receiptItems() != null && !req.receiptItems().isEmpty()) {
             exp.setReceiptItems(new ArrayList<>(req.receiptItems()));
@@ -394,7 +498,7 @@ public class FinanceTransparencyService {
         MonthlyTransparencyReport targetRep = reportRepo.findAll().stream()
                 .filter(r -> r.getExpenses() != null && r.getExpenses().stream().anyMatch(e -> expenseId.equals(e.getId())))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Despesa nao localizada: " + expenseId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Despesa não localizada: " + expenseId));
 
         targetRep.getExpenses().removeIf(e -> expenseId.equals(e.getId()));
         targetRep.setUpdatedAtLabel("Atualizado agora mesmo");
@@ -405,7 +509,7 @@ public class FinanceTransparencyService {
     @Transactional(readOnly = true)
     public TelegramBotConfigDto getTelegramBotConfig() {
         TelegramBotConfig cfg = botRepo.findAll().stream().findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Configuracao do bot nao encontrada."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Configuração do bot não encontrada."));
         return toBotDto(cfg);
     }
 
@@ -414,7 +518,9 @@ public class FinanceTransparencyService {
         TelegramBotConfig cfg = botRepo.findAll().stream().findFirst()
                 .orElseGet(TelegramBotConfig::new);
         cfg.setBotUsername(dto.botUsername());
-        cfg.setBotTokenEncrypted(dto.botToken());
+        if (dto.botToken() != null && !dto.botToken().isBlank() && !dto.botToken().contains("•••")) {
+            cfg.setBotTokenEncrypted(dto.botToken().trim());
+        }
         cfg.setGroupChatId(dto.groupChatId());
         cfg.setWebhookUrl(dto.webhookUrl());
         cfg.setAutoOcrEnabled(dto.autoOcrEnabled());
@@ -427,7 +533,7 @@ public class FinanceTransparencyService {
     @Transactional
     public TelegramBotConfigDto addAuthorizedSender(AddAuthorizedSenderRequest req) {
         TelegramBotConfig cfg = botRepo.findAll().stream().findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Bot nao configurado."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Bot não configurado."));
         String handle = req.telegramUser().startsWith("@") ? req.telegramUser() : "@" + req.telegramUser();
         TelegramAuthorizedSender s = TelegramAuthorizedSender.builder()
                 .botConfig(cfg)
@@ -443,7 +549,7 @@ public class FinanceTransparencyService {
     @Transactional
     public TelegramBotConfigDto removeAuthorizedSender(String senderId) {
         TelegramBotConfig cfg = botRepo.findAll().stream().findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Bot nao configurado."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Bot não configurado."));
         cfg.getAuthorizedSenders().removeIf(s -> s.getId().equals(senderId));
         senderRepo.deleteById(senderId);
         return toBotDto(botRepo.save(cfg));
@@ -451,7 +557,15 @@ public class FinanceTransparencyService {
 
     @Transactional
     public MonthlyReportResponse simulateTelegramBotOcrExpense() {
-        String latestMonthId = findLatestReport().map(MonthlyTransparencyReport::getId).orElse("2026-11");
+        if (!demoEnabled) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Simulação de OCR do Telegram está desabilitada neste ambiente."
+            );
+        }
+        String latestMonthId = findLatestReport()
+                .map(MonthlyTransparencyReport::getId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Nenhum relatório mensal disponível."));
         TelegramBotConfig cfg = botRepo.findAll().stream().findFirst().orElse(null);
         String botUser = cfg != null && cfg.getBotUsername() != null ? cfg.getBotUsername() : "@VoluntariadPET_ContasBot";
         String senderUser = (cfg != null && cfg.getAuthorizedSenders() != null && !cfg.getAuthorizedSenders().isEmpty())
@@ -478,7 +592,18 @@ public class FinanceTransparencyService {
 
     @Transactional
     @SuppressWarnings("unchecked")
-    public Map<String, Object> processTelegramWebhook(Map<String, Object> update) {
+    public Map<String, Object> processTelegramWebhook(Map<String, Object> update, String secretHeader) {
+        if (telegramWebhookSecret.isBlank() || secretHeader == null || secretHeader.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Webhook do Telegram não autorizado.");
+        }
+        boolean secretMatches = MessageDigest.isEqual(
+                telegramWebhookSecret.getBytes(StandardCharsets.UTF_8),
+                secretHeader.trim().getBytes(StandardCharsets.UTF_8)
+        );
+        if (!secretMatches) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Assinatura secreta do webhook inválida.");
+        }
+
         Map<String, Object> res = new LinkedHashMap<>();
         TelegramBotConfig cfg = botRepo.findAll().stream().findFirst().orElse(null);
         if (update == null || cfg == null) {
@@ -491,18 +616,22 @@ public class FinanceTransparencyService {
         Map<String, Object> from = (Map<String, Object>) msg.getOrDefault("from", Map.of());
         Map<String, Object> chat = (Map<String, Object>) msg.getOrDefault("chat", Map.of());
 
-        String rawUser = String.valueOf(from.getOrDefault("username", "coordenacao_pet"));
-        String username = rawUser.startsWith("@") ? rawUser : "@" + rawUser;
+        String rawUser = from.get("username") != null ? String.valueOf(from.get("username")).trim() : "";
+        String username = rawUser.isEmpty() ? "" : (rawUser.startsWith("@") ? rawUser : "@" + rawUser);
         String firstName = String.valueOf(from.getOrDefault("first_name", "Voluntario(a) Financeiro"));
-        String chatId = String.valueOf(chat.getOrDefault("id", "549182301"));
+        String chatId = chat.get("id") != null ? String.valueOf(chat.get("id")).trim() : "";
         String text = msg.get("text") != null ? String.valueOf(msg.get("text")).trim()
                 : (msg.get("caption") != null ? String.valueOf(msg.get("caption")).trim() : "");
 
         if (text.toLowerCase().startsWith("/vincular")) {
+            String expectedCode = cfg.getPairingCommandCode() != null ? cfg.getPairingCommandCode().trim() : "";
+            if (expectedCode.isBlank() || !text.equals(expectedCode)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Código de pareamento inválido.");
+            }
             TelegramAuthorizedSender s = TelegramAuthorizedSender.builder()
                     .botConfig(cfg)
                     .volunteerName(firstName)
-                    .telegramUsername(username)
+                    .telegramUsername(username.isEmpty() ? "@telegram_user" : username)
                     .telegramChatId(chatId)
                     .role("Vinculado via comando /vincular")
                     .build();
@@ -510,35 +639,49 @@ public class FinanceTransparencyService {
             botRepo.save(cfg);
             res.put("ok", true);
             res.put("action", "SENDER_PAIRED");
-            res.put("telegramUsername", username);
+            res.put("telegramUsername", s.getTelegramUsername());
             return res;
+        }
+
+        boolean isAuthorized = cfg.getAuthorizedSenders() != null && cfg.getAuthorizedSenders().stream().anyMatch(s ->
+                (!chatId.isEmpty() && chatId.equals(s.getTelegramChatId()))
+                        || (!username.isEmpty() && s.getTelegramUsername() != null && username.equalsIgnoreCase(s.getTelegramUsername()))
+        );
+        if (!isAuthorized) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Remetente não autorizado a lançar despesas via bot.");
         }
 
         BigDecimal parsedVal = BigDecimal.valueOf(420.00);
         Matcher m = Pattern.compile("(\\d+[.,]\\d{2})").matcher(text);
         if (m.find()) {
             try {
-                parsedVal = new BigDecimal(m.group(1).replace(",", "."));
+                BigDecimal candidate = new BigDecimal(m.group(1).replace(",", "."));
+                if (candidate.compareTo(BigDecimal.ZERO) > 0) {
+                    parsedVal = candidate;
+                }
             } catch (Exception ignored) {
             }
         }
 
+        String displayUser = username.isEmpty() ? chatId : username;
         String title = text.isBlank()
                 ? "Cupom Fiscal via Webhook Telegram · Insumos Resgate"
-                : "Cupom Telegram (" + username + "): " + text;
+                : "Cupom Telegram (" + displayUser + "): " + text;
         String cat = formatCatKeyLower(cfg.getDefaultCategoryKey());
 
-        String latestMonthId = findLatestReport().map(MonthlyTransparencyReport::getId).orElse("2026-11");
+        String latestMonthId = findLatestReport()
+                .map(MonthlyTransparencyReport::getId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Nenhum relatório mensal disponível."));
 
         MonthlyReportResponse updatedReport = launchExpense(new CreateExpenseRequest(
                 latestMonthId,
                 "Hoje",
                 cat,
                 title,
-                "AgroPet Norte Distribuidora LTDA",
-                "24.819.302/0001-44",
-                "NFC-e #TG-WH-" + (1000 + new Random().nextInt(9000)),
-                "Recebido via Webhook Oficial do Telegram (" + username + ")",
+                "Fornecedor via Telegram Bot",
+                "Não informado",
+                "",
+                "Recebido via Webhook Oficial do Telegram (" + displayUser + ")",
                 parsedVal,
                 cfg.getBotUsername() + " · Webhook Automático",
                 null,
@@ -573,9 +716,21 @@ public class FinanceTransparencyService {
         return "racao";
     }
 
+    private String maskBotToken(String token) {
+        if (token == null || token.isBlank()) {
+            return "";
+        }
+        String trimmed = token.trim();
+        if (trimmed.length() <= 4) {
+            return "•••••";
+        }
+        return "•••••" + trimmed.substring(trimmed.length() - 4);
+    }
+
     private SponsorshipQuotaResponse toQuotaDto(SponsorshipQuota q) {
+        // LGPD: telefone do padrinho nunca é exposto na listagem pública de cotas
         List<SponsorDto> sp = q.getContributions() == null ? List.of() : q.getContributions().stream()
-                .map(c -> new SponsorDto(c.getId(), c.getSponsorName(), c.getQuantity(), c.getFrequencyLabel(), c.getSponsorPhone(), c.getDateLabel()))
+                .map(c -> new SponsorDto(c.getId(), c.getSponsorName(), c.getQuantity(), c.getFrequencyLabel(), null, c.getDateLabel()))
                 .toList();
         String brCode = generateBrandingPixCode(q.getTxidPrefix(), q.getQuotaValue());
         return new SponsorshipQuotaResponse(
@@ -639,7 +794,7 @@ public class FinanceTransparencyService {
                 .map(u -> new AuthorizedSenderDto(u.getId(), u.getVolunteerName(), u.getTelegramUsername(), u.getTelegramChatId(), u.getRole()))
                 .toList();
         return new TelegramBotConfigDto(
-                c.getId(), c.getBotUsername(), c.getBotTokenEncrypted(), c.getGroupChatId(),
+                c.getId(), c.getBotUsername(), maskBotToken(c.getBotTokenEncrypted()), c.getGroupChatId(),
                 c.getWebhookUrl(), c.isAutoOcrEnabled(), c.isAutoPublishTransparency(),
                 c.isRequireSefazKeyValidation(), formatCatKeyLower(c.getDefaultCategoryKey()),
                 c.getPairingCommandCode(), users

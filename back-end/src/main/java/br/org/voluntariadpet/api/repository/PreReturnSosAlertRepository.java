@@ -13,4 +13,6 @@ public interface PreReturnSosAlertRepository extends JpaRepository<PreReturnSosA
     List<PreReturnSosAlert> findByStatusOrderByReportedAtDesc(SosAlertStatus status);
 
     List<PreReturnSosAlert> findByAnimalId(String animalId);
+
+    List<PreReturnSosAlert> findByResolvedByStaffId(String staffId);
 }

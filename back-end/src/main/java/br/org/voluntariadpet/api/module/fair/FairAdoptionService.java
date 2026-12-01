@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.module.fair;
 
+import br.org.voluntariadpet.api.config.MediaValidationUtil;
 import br.org.voluntariadpet.api.domain.entity.AdoptionRecord;
 import br.org.voluntariadpet.api.domain.entity.AdoptionTerm;
 import br.org.voluntariadpet.api.domain.entity.FairPen;
@@ -40,6 +41,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
+import java.time.Year;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -84,7 +86,6 @@ public class FairAdoptionService {
             return toFairPenResponse(directMatch.get());
         }
 
-        // Suporte a busca flexível ("1" ou "01")
         String normalizedInput = stripLeadingZeros(raw);
         String paddedTwoDigits = raw.length() == 1 && raw.chars().allMatch(Character::isDigit)
                 ? "0" + raw
@@ -114,9 +115,11 @@ public class FairAdoptionService {
         }
 
         String cleanNumber = req.number().trim();
+        ensurePenNumberUnique(cleanNumber, null);
         String cleanName = req.name() != null ? req.name().trim() : "";
 
         FairPen pen = FairPen.builder()
+                .id(null)
                 .number(cleanNumber)
                 .name(cleanName)
                 .qrCodeUrl("/?baia=" + cleanNumber)
@@ -136,6 +139,12 @@ public class FairAdoptionService {
                                 HttpStatus.NOT_FOUND,
                                 "Animal não encontrado: " + input.animalId()
                         ));
+                if (animal.getStatus() == AnimalStatus.ADOTADO) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "O animal '" + animal.getName() + "' já foi adotado e não pode ser adicionado à feira."
+                    );
+                }
 
                 removeAnimalFromAnyFairPenInternal(animal.getId());
 
@@ -175,6 +184,13 @@ public class FairAdoptionService {
                         "Animal não encontrado: " + req.animalId()
                 ));
 
+        if (animal.getStatus() == AnimalStatus.ADOTADO) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Este animal já foi adotado e não pode ser adicionado a um cercadinho."
+            );
+        }
+
         removeAnimalFromAnyFairPenInternal(animal.getId());
 
         animal.setStatus(AnimalStatus.NA_FEIRA);
@@ -202,10 +218,19 @@ public class FairAdoptionService {
                 ));
 
         if (pen.getAnimals() != null) {
-            pen.getAnimals().removeIf(item ->
-                    penAnimalId.equals(item.getId()) ||
-                    (item.getAnimal() != null && penAnimalId.equals(item.getAnimal().getId()))
-            );
+            List<RescuedAnimal> toRevert = new ArrayList<>();
+            pen.getAnimals().removeIf(item -> {
+                boolean matches = penAnimalId.equals(item.getId())
+                        || (item.getAnimal() != null && penAnimalId.equals(item.getAnimal().getId()));
+                if (matches && item.getAnimal() != null && item.getAnimal().getStatus() == AnimalStatus.NA_FEIRA) {
+                    toRevert.add(item.getAnimal());
+                }
+                return matches;
+            });
+            for (RescuedAnimal reverted : toRevert) {
+                reverted.setStatus(AnimalStatus.ACOLHIDO_LT);
+                rescuedAnimalRepository.save(reverted);
+            }
         }
 
         FairPen saved = fairPenRepository.save(pen);
@@ -222,6 +247,7 @@ public class FairAdoptionService {
 
         if (req.number() != null && !req.number().isBlank()) {
             String cleanNumber = req.number().trim();
+            ensurePenNumberUnique(cleanNumber, penId);
             pen.setNumber(cleanNumber);
             pen.setQrCodeUrl("/?baia=" + cleanNumber);
         }
@@ -240,6 +266,17 @@ public class FairAdoptionService {
                         HttpStatus.NOT_FOUND,
                         "Cercadinho não encontrado: " + penId
                 ));
+
+        if (pen.getAnimals() != null) {
+            for (FairPenAnimal pa : pen.getAnimals()) {
+                RescuedAnimal animal = pa.getAnimal();
+                if (animal != null && animal.getStatus() == AnimalStatus.NA_FEIRA) {
+                    animal.setStatus(AnimalStatus.ACOLHIDO_LT);
+                    rescuedAnimalRepository.save(animal);
+                }
+            }
+        }
+
         for (AdoptionRecord rec : adoptionRecordRepository.findByOriginPenId(penId)) {
             rec.setOriginPen(null);
             adoptionRecordRepository.save(rec);
@@ -284,15 +321,37 @@ public class FairAdoptionService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o animal a ser adotado.");
         }
 
+        String adopterName = req.adopterName() != null ? req.adopterName().trim() : "";
+        if (adopterName.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o nome completo do adotante.");
+        }
+        String adopterCpf = req.adopterCpf() != null ? req.adopterCpf().trim() : "";
+        if (!isValidCpf(adopterCpf)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um CPF válido com 11 dígitos.");
+        }
+        String adopterPhone = req.adopterPhone() != null ? req.adopterPhone().trim() : "";
+        if (adopterPhone.replaceAll("\\D", "").length() < 10) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um telefone/WhatsApp válido do adotante.");
+        }
+        String adopterAddress = req.adopterAddress() != null ? req.adopterAddress().trim() : "";
+        if (adopterAddress.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o endereço completo do adotante.");
+        }
+
+        MediaValidationUtil.validateImageOrDataUrl(req.signatureDataUrl(), "assinatura digital");
+
         RescuedAnimal animal = rescuedAnimalRepository.findById(req.animalId().trim())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Animal não encontrado: " + req.animalId()
                 ));
 
+        if (animal.getStatus() == AnimalStatus.ADOTADO || adoptionRecordRepository.findByAnimalId(animal.getId()).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Este animal já foi adotado.");
+        }
+
         LocalDateTime now = LocalDateTime.now();
 
-        // 1. Captura cercadinho de origem e diferenciação antes de remover da feira
         FairPen originPen = null;
         String capturedDifferentiation = req.differentiation();
 
@@ -312,14 +371,11 @@ public class FairAdoptionService {
             }
         }
 
-        // Marca RescuedAnimal como ADOTADO
         animal.markAsAdopted();
         rescuedAnimalRepository.save(animal);
 
-        // 2. Remove o animal de qualquer FairPen onde estava exposto
         removeAnimalFromAnyFairPenInternal(animal.getId());
 
-        // 3. Verifica se o animal possuía FosterAllocation ativa, libera a vaga e decrementa occupied do FosterHome
         Optional<FosterAllocation> activeAllocationOpt =
                 fosterAllocationRepository.findByAnimalIdAndIsActiveTrue(animal.getId());
         if (activeAllocationOpt.isPresent()) {
@@ -335,20 +391,12 @@ public class FairAdoptionService {
             }
         }
 
-        // 4. Gera o protocolo TERMO-2026-XXXX
         String protocol = generateNextProtocol();
 
-        // 5. Se req.verificationHash() vier preenchido do front-end, usa-o (ou calcula SHA-256 real em Java)
-        String adopterName = req.adopterName() != null && !req.adopterName().isBlank()
-                ? req.adopterName().trim()
-                : "Adotante VoluntariadPET";
-        String adopterCpf = req.adopterCpf() != null ? req.adopterCpf().trim() : "";
-        String adopterPhone = req.adopterPhone() != null ? req.adopterPhone().trim() : "";
-        String adopterAddress = req.adopterAddress() != null ? req.adopterAddress().trim() : "";
-
-        String verificationHash = (req.verificationHash() != null && !req.verificationHash().isBlank())
-                ? req.verificationHash().trim()
-                : computeSha256Hex(protocol + "|" + animal.getId() + "|" + adopterName + "|" + adopterCpf + "|" + now);
+        // Hash criptográfico SHA-256 calculado sempre no servidor
+        String verificationHash = computeSha256Hex(
+                protocol + "|" + animal.getId() + "|" + adopterName + "|" + adopterCpf + "|" + now
+        );
 
         String resolvedOriginLabel;
         if (req.originLocationLabel() != null && !req.originLocationLabel().isBlank()) {
@@ -369,16 +417,13 @@ public class FairAdoptionService {
 
         String staffResponsibleName = resolveStaffResponsibleName();
 
-        // 6. Salva AdoptionRecord, AdoptionTerm e HomeComfortAssessment e retorna AdoptedPetResponse
-        AdoptionRecord existingRecord = adoptionRecordRepository.findByAnimalId(animal.getId()).orElse(null);
-        AdoptionRecord record = existingRecord != null
-                ? existingRecord
-                : AdoptionRecord.builder().animal(animal).build();
-
-        record.setOriginPen(originPen);
-        record.setOriginLocationLabel(resolvedOriginLabel);
-        record.setDifferentiationSnapshot(resolvedDiff);
-        record.setAdoptedAt(now);
+        AdoptionRecord record = AdoptionRecord.builder()
+                .animal(animal)
+                .originPen(originPen)
+                .originLocationLabel(resolvedOriginLabel)
+                .differentiationSnapshot(resolvedDiff)
+                .adoptedAt(now)
+                .build();
 
         AdoptionTerm term = AdoptionTerm.builder()
                 .adoptionRecord(record)
@@ -419,6 +464,49 @@ public class FairAdoptionService {
         return toAdoptedPetResponse(savedRecord);
     }
 
+    private void ensurePenNumberUnique(String candidateNumber, String excludedPenId) {
+        String normalizedCandidate = stripLeadingZeros(candidateNumber);
+        boolean conflict = fairPenRepository.findAll().stream()
+                .filter(p -> excludedPenId == null || !excludedPenId.equals(p.getId()))
+                .anyMatch(p -> p.getNumber() != null && stripLeadingZeros(p.getNumber().trim()).equalsIgnoreCase(normalizedCandidate));
+        if (conflict) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Já existe um cercadinho/baia cadastrado com o número " + candidateNumber + "."
+            );
+        }
+    }
+
+    public static boolean isValidCpf(String rawCpf) {
+        if (rawCpf == null) {
+            return false;
+        }
+        String digits = rawCpf.replaceAll("\\D", "");
+        if (digits.length() != 11) {
+            return false;
+        }
+        if (digits.chars().distinct().count() == 1) {
+            return false;
+        }
+        int sum1 = 0;
+        for (int i = 0; i < 9; i++) {
+            sum1 += (digits.charAt(i) - '0') * (10 - i);
+        }
+        int check1 = (sum1 * 10) % 11;
+        if (check1 == 10) check1 = 0;
+        if (check1 != (digits.charAt(9) - '0')) {
+            return false;
+        }
+
+        int sum2 = 0;
+        for (int i = 0; i < 10; i++) {
+            sum2 += (digits.charAt(i) - '0') * (11 - i);
+        }
+        int check2 = (sum2 * 10) % 11;
+        if (check2 == 10) check2 = 0;
+        return check2 == (digits.charAt(10) - '0');
+    }
+
     private void removeAnimalFromAnyFairPenInternal(String animalId) {
         if (animalId == null || animalId.isBlank()) {
             return;
@@ -438,12 +526,13 @@ public class FairAdoptionService {
     }
 
     private String generateNextProtocol() {
+        int currentYear = Year.now().getValue();
         long count = adoptionTermRepository.count();
         long nextNumber = 194 + count;
-        String candidate = String.format("TERMO-2026-%04d", nextNumber);
+        String candidate = String.format("TERMO-%d-%04d", currentYear, nextNumber);
         while (adoptionTermRepository.findByProtocol(candidate).isPresent()) {
             nextNumber++;
-            candidate = String.format("TERMO-2026-%04d", nextNumber);
+            candidate = String.format("TERMO-%d-%04d", currentYear, nextNumber);
         }
         return candidate;
     }

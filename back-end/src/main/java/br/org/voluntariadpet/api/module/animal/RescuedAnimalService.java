@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.module.animal;
 
+import br.org.voluntariadpet.api.config.MediaValidationUtil;
 import br.org.voluntariadpet.api.domain.entity.RescuedAnimal;
 import br.org.voluntariadpet.api.domain.enums.AnimalSex;
 import br.org.voluntariadpet.api.domain.enums.AnimalSize;
@@ -17,8 +18,10 @@ import br.org.voluntariadpet.api.repository.RescuedAnimalRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class RescuedAnimalService {
@@ -69,7 +72,7 @@ public class RescuedAnimalService {
     public AnimalResponse getById(String id) {
         return animalRepo.findById(id)
                 .map(RescuedAnimalService::toDto)
-                .orElseThrow(() -> new IllegalArgumentException("Pet nao localizado: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pet não localizado: " + id));
     }
 
     @Transactional
@@ -81,7 +84,10 @@ public class RescuedAnimalService {
     @Transactional
     public AnimalResponse updateAnimal(String id, CreateAnimalRequest req) {
         RescuedAnimal pet = animalRepo.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Pet nao localizado: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pet não localizado: " + id));
+        if (req.photo() != null && !req.photo().isBlank()) {
+            MediaValidationUtil.validateImageOrDataUrl(req.photo(), "foto do animal");
+        }
         if (req.name() != null && !req.name().isBlank()) {
             pet.setName(req.name().trim());
         }
@@ -98,7 +104,7 @@ public class RescuedAnimalService {
             pet.setWeight(req.weight().trim());
         }
         if (req.photo() != null) {
-            pet.setPhotoUrl(req.photo());
+            pet.setPhotoUrl(req.photo().isBlank() ? null : req.photo());
         }
         if (req.story() != null) {
             pet.setStory(req.story().trim());
@@ -112,7 +118,15 @@ public class RescuedAnimalService {
     @Transactional
     public Map<String, String> deleteAnimal(String id) {
         RescuedAnimal pet = animalRepo.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Pet nao localizado: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pet não localizado: " + id));
+
+        if (adoptionRepo.findByAnimalId(id).isPresent() || pet.getStatus() == AnimalStatus.ADOTADO) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Animais já adotados possuem termo legal assinado e não podem ser excluídos."
+            );
+        }
+
         penAnimalRepo.findByAnimalId(id).ifPresent(pa -> {
             if (pa.getFairPen() != null && pa.getFairPen().getAnimals() != null) {
                 pa.getFairPen().getAnimals().removeIf(item -> item.getId().equals(pa.getId()));
@@ -148,11 +162,6 @@ public class RescuedAnimalService {
             sosRepo.save(sos);
         }
 
-        adoptionRepo.findByAnimalId(id).ifPresent(ad -> {
-            adoptionRepo.delete(ad);
-            adoptionRepo.flush();
-        });
-
         animalRepo.delete(pet);
         animalRepo.flush();
         return Map.of("deletedId", id, "status", "DELETED");
@@ -163,14 +172,17 @@ public class RescuedAnimalService {
         if (req == null || req.name() == null || req.name().isBlank()) {
             throw new IllegalArgumentException("Informe o nome do animal resgatado.");
         }
+        if (req.photo() != null && !req.photo().isBlank()) {
+            MediaValidationUtil.validateImageOrDataUrl(req.photo(), "foto do animal");
+        }
         RescuedAnimal pet = RescuedAnimal.builder()
-                .id(req.id())
+                .id(null)
                 .name(req.name().trim())
                 .species(parseSpecies(req.species()))
                 .sex(parseSex(req.sex()))
                 .size(parseSize(req.size()))
                 .weight(req.weight() == null ? "" : req.weight().trim())
-                .photoUrl(req.photo())
+                .photoUrl(req.photo() != null && !req.photo().isBlank() ? req.photo() : null)
                 .story(req.story() == null ? "" : req.story().trim())
                 .healthChecklist(req.healthChecklist() == null ? List.of() : req.healthChecklist())
                 .status(AnimalStatus.ACOLHIDO_LT)

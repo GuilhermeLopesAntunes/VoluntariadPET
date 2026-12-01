@@ -4,6 +4,7 @@ import br.org.voluntariadpet.api.domain.entity.FosterAllocation;
 import br.org.voluntariadpet.api.domain.entity.FosterHome;
 import br.org.voluntariadpet.api.domain.entity.FosterTag;
 import br.org.voluntariadpet.api.domain.entity.RescuedAnimal;
+import br.org.voluntariadpet.api.domain.enums.AnimalStatus;
 import br.org.voluntariadpet.api.module.animal.RescuedAnimalService;
 import br.org.voluntariadpet.api.module.foster.FosterDtos.*;
 import br.org.voluntariadpet.api.repository.FosterAllocationRepository;
@@ -13,8 +14,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class FosterHomeService {
@@ -61,7 +64,7 @@ public class FosterHomeService {
         int occ = Math.max(0, Math.min(cap, req.occupied()));
 
         FosterHome home = FosterHome.builder()
-                .id(req.id())
+                .id(null)
                 .name(resolvedName)
                 .volunteerName(req.volunteerName())
                 .neighborhood(req.neighborhood().trim())
@@ -80,7 +83,7 @@ public class FosterHomeService {
     @Transactional
     public FosterHomeResponse updateFosterHome(String homeId, CreateFosterHomeRequest req) {
         FosterHome home = homeRepo.findById(homeId)
-                .orElseThrow(() -> new IllegalArgumentException("Lar temporario nao encontrado: " + homeId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Lar temporário não encontrado: " + homeId));
 
         if (req.name() != null && !req.name().isBlank()) {
             home.setName(req.name().trim());
@@ -122,7 +125,17 @@ public class FosterHomeService {
     @Transactional
     public Map<String, String> deleteFosterHome(String homeId) {
         FosterHome home = homeRepo.findById(homeId)
-                .orElseThrow(() -> new IllegalArgumentException("Lar temporario nao encontrado: " + homeId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Lar temporário não encontrado: " + homeId));
+
+        boolean hasActive = home.getAllocations() != null
+                && home.getAllocations().stream().anyMatch(FosterAllocation::isActive);
+        if (hasActive) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Remova os animais alocados antes de excluir este Lar Temporário."
+            );
+        }
+
         homeRepo.delete(home);
         return Map.of("deletedId", homeId, "status", "DELETED");
     }
@@ -130,16 +143,37 @@ public class FosterHomeService {
     @Transactional
     public FosterHomeResponse allocateAnimal(String homeId, AllocateAnimalRequest req) {
         FosterHome home = homeRepo.findById(homeId)
-                .orElseThrow(() -> new IllegalArgumentException("Lar temporario nao encontrado: " + homeId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Lar temporário não encontrado: " + homeId));
+
+        if (home.getOccupied() >= home.getCapacity()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Este Lar Temporário já atingiu sua capacidade máxima de vagas (" + home.getCapacity() + ")."
+            );
+        }
 
         RescuedAnimal pet;
         if (req.newAnimal() != null && req.newAnimal().name() != null && !req.newAnimal().name().isBlank()) {
             pet = animalSvc.saveEntityFromRequest(req.newAnimal());
         } else if (req.animalId() != null && !req.animalId().isBlank()) {
             pet = animalRepo.findById(req.animalId())
-                    .orElseThrow(() -> new IllegalArgumentException("Pet nao encontrado: " + req.animalId()));
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pet não encontrado: " + req.animalId()));
         } else {
             throw new IllegalArgumentException("Selecione ou cadastre um animal para alocar.");
+        }
+
+        if (pet.getStatus() == AnimalStatus.ADOTADO) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Este animal já foi adotado e não pode ser alocado em Lar Temporário."
+            );
+        }
+
+        if (allocRepo.findByAnimalIdAndIsActiveTrue(pet.getId()).isPresent()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Este animal já possui uma alocação ativa em outro Lar Temporário."
+            );
         }
 
         FosterAllocation alloc = FosterAllocation.builder()
@@ -150,9 +184,7 @@ public class FosterHomeService {
                 .build();
 
         home.getAllocations().add(alloc);
-        int nextOcc = home.getOccupied() + 1;
-        home.setOccupied(nextOcc);
-        home.setCapacity(Math.max(home.getCapacity(), nextOcc));
+        home.setOccupied(home.getOccupied() + 1);
 
         return toHomeResponse(homeRepo.save(home));
     }
@@ -160,7 +192,7 @@ public class FosterHomeService {
     @Transactional
     public FosterHomeResponse removeAllocation(String homeId, String allocationId) {
         FosterHome home = homeRepo.findById(homeId)
-                .orElseThrow(() -> new IllegalArgumentException("Lar temporario nao encontrado: " + homeId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Lar temporário não encontrado: " + homeId));
 
         home.getAllocations().stream()
                 .filter(a -> a.getId().equals(allocationId) && a.isActive())
