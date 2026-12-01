@@ -9,7 +9,6 @@ import {
   FileCheck,
   Gift,
   Heart,
-  PawPrint,
   Pencil,
   Plus,
   QrCode,
@@ -25,16 +24,17 @@ import {
   SPONSORSHIP_FREQUENCY_OPTIONS,
 } from '../data/sponsorshipQuotasData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import {
-  ONG_PIX_BENEFICIARY,
-  ONG_PIX_CNPJ,
-  buildPixBrCodePayload,
+  buildBrandingPixInfo,
   buildRealQrCodeMatrix,
   formatBrlCurrency,
 } from '../data/transparencyData'
+import { ConfirmDialog } from './ConfirmDialog'
+import { BrandLogoIcon } from './OngBrandingPage'
 import { WhatsAppInput } from './WhatsAppInput'
 
-function DynamicPixQrSvg({ payload, className = 'h-40 w-40' }) {
+function DynamicPixQrSvg({ payload, beneficiary, className = 'h-40 w-40' }) {
   const matrix = buildRealQrCodeMatrix(payload)
   const moduleCount = matrix.length
   const quietZone = 3
@@ -46,7 +46,7 @@ function DynamicPixQrSvg({ payload, className = 'h-40 w-40' }) {
       shapeRendering="crispEdges"
       className={className}
       role="img"
-      aria-label={`QR Code Pix da cota de apadrinhamento para ${ONG_PIX_BENEFICIARY}`}
+      aria-label={`QR Code Pix da cota de apadrinhamento para ${beneficiary}`}
     >
       <rect width={viewBoxSize} height={viewBoxSize} fill="#ffffff" />
       {matrix.map((row, rIdx) =>
@@ -76,8 +76,10 @@ export function SponsorshipQuotasPage({
   onDeleteQuota,
   onOpenAccountability,
   isStaffMode = false,
+  branding = DEFAULT_BRANDING_CONFIG,
 }) {
   const [activeCategory, setActiveCategory] = useState('todas')
+  const [confirmDeleteQuota, setConfirmDeleteQuota] = useState(null)
 
   // Modal: Apadrinhar uma cota
   const [selectedQuota, setSelectedQuota] = useState(null)
@@ -181,12 +183,13 @@ export function SponsorshipQuotasPage({
     ? selectedQuota.quotaValue * quantity
     : 0
 
-  const selectedPixBrCode = selectedQuota
-    ? buildPixBrCodePayload({
-        txid: `${selectedQuota.txidPrefix || 'COTAPET'}${quantity}X`,
-        amount: selectedTotalAmount,
-      })
-    : ''
+  const selectedPixInfo = buildBrandingPixInfo(branding, {
+    txid: selectedQuota
+      ? `${selectedQuota.txidPrefix || 'COTAPET'}${quantity}X`
+      : 'COTAPET',
+    amount: selectedTotalAmount,
+  })
+  const selectedPixBrCode = selectedQuota ? selectedPixInfo.brCode : ''
 
   function handleOpenSponsorModal(quota) {
     setSelectedQuota(quota)
@@ -200,7 +203,7 @@ export function SponsorshipQuotasPage({
 
   async function handleCopyPixKey() {
     try {
-      await navigator.clipboard.writeText(ONG_PIX_CNPJ)
+      await navigator.clipboard.writeText(selectedPixInfo.pixKeyDisplay)
       setCopiedPixKey(true)
       setTimeout(() => setCopiedPixKey(false), 2000)
     } catch {
@@ -359,12 +362,16 @@ export function SponsorshipQuotasPage({
         {/* Topo com identidade da ONG e botão Voltar */}
         <header className="flex h-10 items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
-              <PawPrint className="h-5 w-5" aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand text-white shadow-xs">
+              <BrandLogoIcon
+                iconName={branding?.iconName}
+                customLogoUrl={branding?.customLogoUrl}
+                className="h-5 w-5"
+              />
             </span>
             <div>
               <p className="text-sm font-extrabold tracking-tight text-stone-900">
-                VoluntariadPET
+                {branding?.ongName || 'VoluntariadPET'}
               </p>
               <p className="text-[11px] font-medium text-stone-500">
                 {isStaffMode
@@ -537,7 +544,7 @@ export function SponsorshipQuotasPage({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onDeleteQuota?.(quota.id)}
+                              onClick={() => setConfirmDeleteQuota(quota)}
                               aria-label={`Excluir campanha ${quota.title}`}
                               className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 shadow-2xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
                             >
@@ -851,6 +858,7 @@ export function SponsorshipQuotasPage({
                         <div className="my-1 rounded-xl border border-stone-200 bg-white p-2 shadow-2xs">
                           <DynamicPixQrSvg
                             payload={selectedPixBrCode}
+                            beneficiary={selectedPixInfo.beneficiaryDisplay}
                             className="h-36 w-36"
                           />
                         </div>
@@ -887,7 +895,7 @@ export function SponsorshipQuotasPage({
 
                           <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px]">
                             <span className="font-mono font-semibold text-stone-700">
-                              CNPJ: {ONG_PIX_CNPJ}
+                              Chave Pix: {selectedPixInfo.pixKeyDisplay}
                             </span>
                             <button
                               type="button"
@@ -1265,6 +1273,18 @@ export function SponsorshipQuotasPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteQuota)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteQuota(null)
+        }}
+        title={`Excluir campanha "${confirmDeleteQuota?.title}"?`}
+        description="Esta campanha de apadrinhamento será removida permanentemente do banco de dados."
+        onConfirm={() => {
+          if (confirmDeleteQuota) onDeleteQuota?.(confirmDeleteQuota.id)
+        }}
+      />
     </div>
   )
 }

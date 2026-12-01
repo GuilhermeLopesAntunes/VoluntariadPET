@@ -1,5 +1,5 @@
 import { ArrowRight } from 'lucide-react'
-import { DEFAULT_BRANDING_CONFIG } from './OngBrandingPage'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 
 export function HeroSection({
   availableCount,

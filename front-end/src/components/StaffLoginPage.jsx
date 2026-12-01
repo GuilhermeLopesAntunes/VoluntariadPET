@@ -4,19 +4,24 @@ import {
   ArrowLeft,
   KeyRound,
   MessageCircle,
-  PawPrint,
   UserPlus,
   X,
 } from 'lucide-react'
-import { DEFAULT_DDI, ONG_NAME } from '../data/staffLoginData'
+import { DEFAULT_DDI } from '../data/staffLoginData'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import { api } from '../services/api'
+import { BrandLogoIcon } from './OngBrandingPage'
 import { HelpActionItem } from './HelpActionItem'
 import { PinInput } from './PinInput'
 import { WhatsAppInput } from './WhatsAppInput'
 
 const EMPTY_PIN = ['', '', '', '']
 
-export function StaffLoginPage({ onBack, onLoginSuccess }) {
+export function StaffLoginPage({
+  onBack,
+  onLoginSuccess,
+  branding = DEFAULT_BRANDING_CONFIG,
+}) {
   const [ddi, setDdi] = useState(DEFAULT_DDI)
   const [phone, setPhone] = useState('')
   const [pin, setPin] = useState(EMPTY_PIN)
@@ -64,6 +69,7 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
         roles: resp.roles,
         photo: resp.photoUrl,
         whatsapp: `${ddi} ${phone}`,
+        token: resp.token,
       })
     } catch (err) {
       setSubmitted(false)
@@ -172,8 +178,12 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
             aria-labelledby="staff-login-title"
             className="flex flex-col items-center text-center"
           >
-            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white shadow-sm">
-              <PawPrint className="h-7 w-7" aria-hidden="true" />
+            <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-brand text-white shadow-sm">
+              <BrandLogoIcon
+                iconName={branding?.iconName}
+                customLogoUrl={branding?.customLogoUrl}
+                className="h-7 w-7"
+              />
             </span>
 
             <h1
@@ -184,7 +194,9 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
             </h1>
 
             <p className="mt-2 max-w-xs text-[0.95rem] leading-relaxed text-stone-600">
-              <span className="font-semibold text-stone-800">{ONG_NAME}</span>
+              <span className="font-semibold text-stone-800">
+                {branding?.ongName || 'VoluntariadPET'}
+              </span>
               {' · '}Entre com seu WhatsApp e um PIN de 4 números
             </p>
           </section>
@@ -234,11 +246,11 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
                   role="status"
                   className="rounded-xl border border-brand-border bg-brand-soft p-3.5 text-sm text-brand"
                 >
-                  Dados validados para{' '}
+                  Acesso autenticado para{' '}
                   <span className="font-semibold tabular-nums">
                     {ddi} {phone}
                   </span>
-                  . O acesso da equipe será conectado ao back-end em breve.
+                  . Abrindo o painel da equipe...
                 </div>
               )}
 
@@ -317,11 +329,11 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
                       role="status"
                       className="rounded-xl border border-brand-border bg-brand-soft p-4 text-sm text-brand"
                     >
-                      Solicitação registrada para{' '}
+                      Solicitação de recuperação de PIN registrada para{' '}
                       <span className="font-semibold tabular-nums">
                         {dialogDdi} {dialogPhone}
                       </span>
-                      . O envio automático via WhatsApp será conectado ao back-end em breve.
+                      . A coordenação da ONG já pode redefinir seu PIN no painel de membros.
                     </div>
                     <div className="flex justify-end">
                       <Dialog.Close asChild>

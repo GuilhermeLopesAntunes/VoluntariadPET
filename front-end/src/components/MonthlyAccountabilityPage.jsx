@@ -10,16 +10,16 @@ import {
   Copy,
   FileCheck,
   Heart,
-  PawPrint,
   Receipt,
   ShieldCheck,
   X,
 } from 'lucide-react'
 import {
-  ONG_PIX_BENEFICIARY,
-  ONG_PIX_CNPJ,
+  buildBrandingPixInfo,
   formatBrlCurrency,
 } from '../data/transparencyData'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
+import { BrandLogoIcon } from './OngBrandingPage'
 
 const EXPENSE_FILTERS = [
   { id: 'todos', label: ' Todas as despesas' },
@@ -51,6 +51,7 @@ const EMPTY_REPORT = {
 export function MonthlyAccountabilityPage({
   onBack,
   reports = [],
+  branding = DEFAULT_BRANDING_CONFIG,
 }) {
   const [selectedMonthId, setSelectedMonthId] = useState(
     reports[0]?.id ?? '2026-11',
@@ -58,6 +59,8 @@ export function MonthlyAccountabilityPage({
   const [activeCategory, setActiveCategory] = useState('todos')
   const [selectedReceipt, setSelectedReceipt] = useState(null)
   const [copiedPix, setCopiedPix] = useState(false)
+
+  const pixInfo = buildBrandingPixInfo(branding)
 
   const report =
     reports.find((item) => item.id === selectedMonthId) ??
@@ -71,7 +74,7 @@ export function MonthlyAccountabilityPage({
 
   async function handleCopyPixCnpj() {
     try {
-      await navigator.clipboard.writeText(ONG_PIX_CNPJ)
+      await navigator.clipboard.writeText(pixInfo.pixKeyDisplay)
       setCopiedPix(true)
       setTimeout(() => setCopiedPix(false), 2000)
     } catch {
@@ -85,12 +88,16 @@ export function MonthlyAccountabilityPage({
         {/* Topo com identidade da ONG e botão Voltar */}
         <header className="flex h-10 items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
-              <PawPrint className="h-5 w-5" aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand text-white shadow-xs">
+              <BrandLogoIcon
+                iconName={branding?.iconName}
+                customLogoUrl={branding?.customLogoUrl}
+                className="h-5 w-5"
+              />
             </span>
             <div>
               <p className="text-sm font-extrabold tracking-tight text-stone-900">
-                VoluntariadPET
+                {branding?.ongName || 'VoluntariadPET'}
               </p>
               <p className="text-[11px] font-medium text-stone-500">
                 Transparência pública auditável
@@ -466,7 +473,7 @@ export function MonthlyAccountabilityPage({
                   Conta oficial da ONG para conferência
                 </h2>
                 <p className="text-xs text-stone-500">
-                  Titular: {ONG_PIX_BENEFICIARY}
+                  Titular: {pixInfo.beneficiaryDisplay}
                 </p>
               </div>
             </div>
@@ -474,10 +481,10 @@ export function MonthlyAccountabilityPage({
             <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5">
               <div>
                 <span className="block text-[11px] font-medium text-stone-500">
-                  Chave Pix Oficial (CNPJ)
+                  Chave Pix Oficial
                 </span>
                 <span className="font-mono text-sm font-semibold text-stone-900">
-                  {ONG_PIX_CNPJ}
+                  {pixInfo.pixKeyDisplay}
                 </span>
               </div>
               <button

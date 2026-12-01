@@ -11,10 +11,12 @@ import {
   LogOut,
   Palette,
   PawPrint,
+  Pencil,
   QrCode,
   Receipt,
   RotateCcw,
   Send,
+  Trash2,
   TriangleAlert,
   User,
   UserCheck,
@@ -26,6 +28,7 @@ import {
   PUBLIC_ITEMS,
 } from '../data/staffMenuData'
 import { api } from '../services/api'
+import { ConfirmDialog } from './ConfirmDialog'
 import { HelpActionItem } from './HelpActionItem'
 
 const ICON_MAP = {
@@ -68,21 +71,37 @@ export function StaffMenuPage({
   const [selectedItem, setSelectedItem] = useState(null)
   const [editOpen, setEditOpen] = useState(false)
   const [accessRequestsOpen, setAccessRequestsOpen] = useState(false)
+  const [accessTab, setAccessTab] = useState('requests') // 'requests' | 'members'
   const [accessRequests, setAccessRequests] = useState([])
+  const [staffMembers, setStaffMembers] = useState([])
+  const [editingMember, setEditingMember] = useState(null)
+  const [memberDraftName, setMemberDraftName] = useState('')
+  const [memberDraftRoles, setMemberDraftRoles] = useState('')
+  const [memberDraftPin, setMemberDraftPin] = useState('')
+  const [memberError, setMemberError] = useState('')
+  const [confirmDeleteMember, setConfirmDeleteMember] = useState(null)
   const [resetDone, setResetDone] = useState(false)
   const [draftName, setDraftName] = useState(profile.name)
   const [draftRoles, setDraftRoles] = useState(profile.roles)
   const [draftPhoto, setDraftPhoto] = useState(profile.photo)
 
-  useEffect(() => {
+  function refreshTeamData() {
     api
       .listAccessRequests()
       .then((list) => {
         if (Array.isArray(list)) setAccessRequests(list)
       })
-      .catch(() => {
-        // ignore offline
+      .catch(() => {})
+    api
+      .listStaffMembers()
+      .then((list) => {
+        if (Array.isArray(list)) setStaffMembers(list)
       })
+      .catch(() => {})
+  }
+
+  useEffect(() => {
+    refreshTeamData()
   }, [])
 
   async function handleApproveRequest(reqId) {
@@ -91,6 +110,7 @@ export function StaffMenuPage({
       setAccessRequests((prev) =>
         prev.map((item) => (item.id === reqId ? updated : item)),
       )
+      refreshTeamData()
     } catch {
       setAccessRequests((prev) =>
         prev.map((item) =>
@@ -112,6 +132,49 @@ export function StaffMenuPage({
           item.id === reqId ? { ...item, status: 'RECUSADO' } : item,
         ),
       )
+    }
+  }
+
+  function handleStartEditMember(member) {
+    setEditingMember(member)
+    setMemberDraftName(member.name || '')
+    setMemberDraftRoles(member.roles || '')
+    setMemberDraftPin('')
+    setMemberError('')
+  }
+
+  async function handleSaveMemberEdit(event) {
+    event.preventDefault()
+    if (!editingMember) return
+    const pinClean = memberDraftPin.trim()
+    if (pinClean && !/^\d{4}$/.test(pinClean)) {
+      setMemberError('O novo PIN deve conter exatamente 4 dígitos numéricos.')
+      return
+    }
+    try {
+      const saved = await api.updateStaffMember(editingMember.id, {
+        name: memberDraftName.trim(),
+        roles: memberDraftRoles.trim(),
+        newPin: pinClean || null,
+        isActive: editingMember.isActive,
+      })
+      setStaffMembers((prev) =>
+        prev.map((m) => (m.id === saved.id ? saved : m)),
+      )
+      setEditingMember(null)
+      setMemberError('')
+    } catch (err) {
+      setMemberError(err?.message || 'Erro ao atualizar membro.')
+    }
+  }
+
+  async function handleDeleteMember(memberId) {
+    try {
+      await api.deleteStaffMember(memberId)
+      setStaffMembers((prev) => prev.filter((m) => m.id !== memberId))
+      setMemberError('')
+    } catch (err) {
+      setMemberError(err?.message || 'Não foi possível remover o membro.')
     }
   }
 
@@ -233,8 +296,8 @@ export function StaffMenuPage({
             <div className="space-y-2.5">
               <HelpActionItem
                 icon={UserCheck}
-                title="Aprovar novos membros"
-                description="Solicitações de acesso à área da equipe"
+                title="Membros e solicitações de acesso"
+                description="Aprove pedidos, redefina PIN ou gerencie a equipe"
                 iconContainerClass={
                   pendingAccessCount > 0
                     ? 'bg-amber-50 text-amber-800'
@@ -263,12 +326,9 @@ export function StaffMenuPage({
                   )
                 }
                 onClick={() => {
-                  api
-                    .listAccessRequests()
-                    .then((list) => {
-                      if (Array.isArray(list)) setAccessRequests(list)
-                    })
-                    .catch(() => {})
+                  refreshTeamData()
+                  setEditingMember(null)
+                  setMemberError('')
                   setAccessRequestsOpen(true)
                 }}
               />
@@ -749,10 +809,10 @@ export function StaffMenuPage({
                 </span>
                 <div>
                   <Dialog.Title className="text-base font-bold text-stone-900">
-                    Solicitações de acesso
+                    Equipe e acessos
                   </Dialog.Title>
                   <Dialog.Description className="text-xs text-stone-500">
-                    Aprove ou recuse novos membros da equipe
+                    Aprove solicitações ou gerencie membros ativos
                   </Dialog.Description>
                 </div>
               </div>
@@ -768,69 +828,243 @@ export function StaffMenuPage({
               </Dialog.Close>
             </div>
 
+            <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl border border-stone-200 bg-stone-100 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAccessTab('requests')
+                  setEditingMember(null)
+                }}
+                className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  accessTab === 'requests'
+                    ? 'bg-white text-brand shadow-2xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Solicitações ({pendingAccessCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccessTab('members')
+                  setEditingMember(null)
+                }}
+                className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  accessTab === 'members'
+                    ? 'bg-white text-brand shadow-2xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Membros ativos ({staffMembers.length})
+              </button>
+            </div>
+
+            {memberError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+              >
+                {memberError}
+              </div>
+            )}
+
             <div className="mt-4 space-y-3">
-              {accessRequests.length === 0 ? (
-                <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-center text-xs font-medium text-stone-500">
-                  Nenhuma solicitação de primeiro acesso registrada no momento.
-                </div>
-              ) : (
-                accessRequests.map((req) => (
-                  <article
-                    key={req.id}
-                    className="space-y-2.5 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-2xs"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <h3 className="truncate text-sm font-bold text-stone-900">
-                          {req.volunteerName || 'Novo Voluntário(a)'}
-                        </h3>
-                        <p className="truncate text-xs font-medium text-stone-500">
-                          {req.requestedRole || 'Voluntário(a) · Equipe'}
-                        </p>
-                        <p className="mt-0.5 text-xs font-semibold text-brand tabular-nums">
-                          {req.ddi} {req.phone}
-                        </p>
+              {accessTab === 'requests' ? (
+                accessRequests.length === 0 ? (
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-center text-xs font-medium text-stone-500">
+                    Nenhuma solicitação de primeiro acesso registrada no momento.
+                  </div>
+                ) : (
+                  accessRequests.map((req) => (
+                    <article
+                      key={req.id}
+                      className="space-y-2.5 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-2xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="truncate text-sm font-bold text-stone-900">
+                            {req.volunteerName || 'Novo Voluntário(a)'}
+                          </h3>
+                          <p className="truncate text-xs font-medium text-stone-500">
+                            {req.requestedRole || 'Voluntário(a) · Equipe'}
+                          </p>
+                          <p className="mt-0.5 text-xs font-semibold text-brand tabular-nums">
+                            {req.ddi} {req.phone}
+                          </p>
+                        </div>
+
+                        {req.status === 'PENDENTE' && (
+                          <span className="inline-flex shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                            Pendente
+                          </span>
+                        )}
+                        {req.status === 'APROVADO' && (
+                          <span className="inline-flex shrink-0 items-center rounded-full border border-brand-border bg-brand-soft px-2.5 py-0.5 text-[11px] font-semibold text-brand">
+                            Aprovado
+                          </span>
+                        )}
+                        {(req.status === 'RECUSADO' ||
+                          req.status === 'REJEITADO') && (
+                          <span className="inline-flex shrink-0 items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
+                            Recusado
+                          </span>
+                        )}
                       </div>
 
                       {req.status === 'PENDENTE' && (
-                        <span className="inline-flex shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                          Pendente
-                        </span>
-                      )}
-                      {req.status === 'APROVADO' && (
-                        <span className="inline-flex shrink-0 items-center rounded-full border border-brand-border bg-brand-soft px-2.5 py-0.5 text-[11px] font-semibold text-brand">
-                          Aprovado
-                        </span>
-                      )}
-                      {(req.status === 'RECUSADO' || req.status === 'REJEITADO') && (
-                        <span className="inline-flex shrink-0 items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
-                          Recusado
-                        </span>
-                      )}
-                    </div>
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleApproveRequest(req.id)}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                          >
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Aceitar como membro</span>
+                          </button>
 
-                    {req.status === 'PENDENTE' && (
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleApproveRequest(req.id)}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                        >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Aceitar como membro</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRejectRequest(req.id)}
-                          className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                        >
-                          <span>Recusar</span>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRejectRequest(req.id)}
+                            className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                          >
+                            <span>Recusar</span>
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  ))
+                )
+              ) : editingMember ? (
+                <form
+                  onSubmit={handleSaveMemberEdit}
+                  className="space-y-3 rounded-2xl border border-stone-200 bg-stone-50 p-3.5"
+                >
+                  <p className="text-xs font-bold text-stone-900">
+                    Editando: {editingMember.name}
+                  </p>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="edit-member-name"
+                      className="block text-[11px] font-semibold text-stone-700"
+                    >
+                      Nome
+                    </label>
+                    <input
+                      id="edit-member-name"
+                      type="text"
+                      required
+                      value={memberDraftName}
+                      onChange={(e) => setMemberDraftName(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 focus:border-brand focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="edit-member-roles"
+                      className="block text-[11px] font-semibold text-stone-700"
+                    >
+                      Atribuição
+                    </label>
+                    <input
+                      id="edit-member-roles"
+                      type="text"
+                      required
+                      value={memberDraftRoles}
+                      onChange={(e) => setMemberDraftRoles(e.target.value)}
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 focus:border-brand focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="edit-member-pin"
+                      className="block text-[11px] font-semibold text-stone-700"
+                    >
+                      Redefinir PIN (4 dígitos — deixe vazio para manter)
+                    </label>
+                    <input
+                      id="edit-member-pin"
+                      type="password"
+                      maxLength={4}
+                      inputMode="numeric"
+                      value={memberDraftPin}
+                      onChange={(e) => setMemberDraftPin(e.target.value)}
+                      placeholder="Ex: 4357"
+                      className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-stone-900 focus:border-brand focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditingMember(null)}
+                      className="rounded-xl bg-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-300 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-hover cursor-pointer"
+                    >
+                      Salvar membro
+                    </button>
+                  </div>
+                </form>
+              ) : staffMembers.length === 0 ? (
+                <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-center text-xs font-medium text-stone-500">
+                  Nenhum membro carregado.
+                </div>
+              ) : (
+                staffMembers.map((member) => {
+                  const isSelf = member.id === profile.id
+                  return (
+                    <article
+                      key={member.id}
+                      className="flex items-center justify-between gap-2.5 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-2xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="truncate text-sm font-bold text-stone-900">
+                            {member.name}
+                          </h3>
+                          {isSelf && (
+                            <span className="rounded-full border border-brand-border bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand">
+                              Você
+                            </span>
+                          )}
+                        </div>
+                        <p className="truncate text-xs text-stone-500">
+                          {member.roles}
+                        </p>
+                        <p className="mt-0.5 text-xs font-semibold text-brand tabular-nums">
+                          {member.ddi} {member.phone}
+                        </p>
                       </div>
-                    )}
-                  </article>
-                ))
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditMember(member)}
+                          aria-label={`Editar ${member.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 hover:text-brand cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteMember(member)}
+                            aria-label={`Remover ${member.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                          >
+                            <Trash2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  )
+                })
               )}
             </div>
 
@@ -847,6 +1081,19 @@ export function StaffMenuPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteMember)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteMember(null)
+        }}
+        title={`Remover ${confirmDeleteMember?.name} da equipe?`}
+        description="Esta pessoa perderá imediatamente o acesso à Área da Equipe."
+        confirmLabel="Sim, remover acesso"
+        onConfirm={() => {
+          if (confirmDeleteMember) handleDeleteMember(confirmDeleteMember.id)
+        }}
+      />
     </div>
   )
 }

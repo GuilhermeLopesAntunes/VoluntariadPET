@@ -18,10 +18,8 @@ import { RegisterRescuedAnimalPage } from './components/RegisterRescuedAnimalPag
 import { LaunchExpensePage } from './components/LaunchExpensePage'
 import { TelegramBotConfigPage } from './components/TelegramBotConfigPage'
 import { PublicAdoptionCatalogPage } from './components/PublicAdoptionCatalogPage'
-import {
-  DEFAULT_BRANDING_CONFIG,
-  OngBrandingPage,
-} from './components/OngBrandingPage'
+import { OngBrandingPage } from './components/OngBrandingPage'
+import { DEFAULT_BRANDING_CONFIG } from './data/brandingData'
 import { INITIAL_STAFF_PROFILE } from './data/staffMenuData'
 import {
   INITIAL_RESCUED_ANIMALS,
@@ -54,7 +52,13 @@ function loadAuthSession() {
   if (typeof window === 'undefined') return null
   try {
     const raw = window.sessionStorage.getItem(SESSION_STORAGE_AUTH_KEY)
-    return raw ? JSON.parse(raw) : null
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed?.token) {
+      window.sessionStorage.removeItem(SESSION_STORAGE_AUTH_KEY)
+      return null
+    }
+    return parsed
   } catch {
     return null
   }
@@ -82,6 +86,44 @@ function loadActiveView(initialBaiaNumber, hasSession) {
     return savedView
   } catch {
     return 'home'
+  }
+}
+
+async function fetchBackendSnapshot() {
+  const [
+    profileRes,
+    brandingRes,
+    animalsRes,
+    fosterRes,
+    pensRes,
+    adoptionsRes,
+    checkInsRes,
+    sosRes,
+    quotasRes,
+    reportsRes,
+  ] = await Promise.all([
+    api.getStaffProfile().catch(() => null),
+    api.getBrandingConfig().catch(() => null),
+    api.listAnimals().catch(() => []),
+    api.listFosterHomes().catch(() => []),
+    api.listFairPens().catch(() => []),
+    api.listAdoptions().catch(() => []),
+    api.listCheckIns().catch(() => []),
+    api.listSosAlerts().catch(() => []),
+    api.listQuotas().catch(() => []),
+    api.listTransparencyReports().catch(() => []),
+  ])
+  return {
+    profileRes,
+    brandingRes,
+    animalsRes,
+    fosterRes,
+    pensRes,
+    adoptionsRes,
+    checkInsRes,
+    sosRes,
+    quotasRes,
+    reportsRes,
   }
 }
 
@@ -135,8 +177,8 @@ function App() {
 
   const isPopStateNavigation = useRef(false)
 
-  const syncFromBackend = useCallback(async () => {
-    const [
+  const applyBackendSnapshot = useCallback((snapshot) => {
+    const {
       profileRes,
       brandingRes,
       animalsRes,
@@ -147,18 +189,7 @@ function App() {
       sosRes,
       quotasRes,
       reportsRes,
-    ] = await Promise.all([
-      api.getStaffProfile().catch(() => null),
-      api.getBrandingConfig().catch(() => null),
-      api.listAnimals().catch(() => []),
-      api.listFosterHomes().catch(() => []),
-      api.listFairPens().catch(() => []),
-      api.listAdoptions().catch(() => []),
-      api.listCheckIns().catch(() => []),
-      api.listSosAlerts().catch(() => []),
-      api.listQuotas().catch(() => []),
-      api.listTransparencyReports().catch(() => []),
-    ])
+    } = snapshot
 
     if (brandingRes?.ongName) {
       setBranding(brandingRes)
@@ -250,8 +281,14 @@ function App() {
     }
   }, [])
 
+  const syncFromBackend = useCallback(async () => {
+    const snapshot = await fetchBackendSnapshot()
+    applyBackendSnapshot(snapshot)
+  }, [applyBackendSnapshot])
+
   // Limpa qualquer cache antigo de localStorage e busca 100% dos dados do MySQL via API
   useEffect(() => {
+    let cancelled = false
     if (typeof window !== 'undefined') {
       LEGACY_STORAGE_KEYS.forEach((key) => {
         try {
@@ -261,8 +298,15 @@ function App() {
         }
       })
     }
-    syncFromBackend()
-  }, [syncFromBackend])
+    fetchBackendSnapshot().then((snapshot) => {
+      if (!cancelled) {
+        applyBackendSnapshot(snapshot)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [applyBackendSnapshot])
 
   // Integração com o botão Voltar do celular / navegador (History API) + persistência de view na sessão
   useEffect(() => {
@@ -669,6 +713,16 @@ function App() {
       .catch(() => {})
   }
 
+  function handleDeleteSosAlert(alertId) {
+    setSosAlerts((prev) => prev.filter((item) => item.id !== alertId))
+    api.deleteSosAlert(alertId).catch(() => {})
+  }
+
+  function handleDeleteCheckIn(checkInId) {
+    setRecentChecks((prev) => prev.filter((item) => item.id !== checkInId))
+    api.deleteCheckIn(checkInId).catch(() => {})
+  }
+
   function handleOpenBecomeFoster() {
     navigateToView('become-foster')
   }
@@ -1018,6 +1072,171 @@ function App() {
       .catch(() => {})
   }
 
+  async function handleCreateReportMonth(payload) {
+    try {
+      const created = await api.createTransparencyMonth(payload)
+      if (created?.id) {
+        setTransparencyReports((prev) => {
+          const withoutDup = prev.filter((r) => r.id !== created.id)
+          return [created, ...withoutDup].sort((a, b) =>
+            b.id.localeCompare(a.id),
+          )
+        })
+        return created
+      }
+    } catch {
+      // fallback silencioso caso já exista ou erro de rede
+    }
+    return null
+  }
+
+  function handleUpdateExpense(monthId, expenseId, updatedExpense) {
+    setTransparencyReports((prev) =>
+      prev.map((rep) => {
+        if (rep.id !== monthId) return rep
+        return {
+          ...rep,
+          expenses: rep.expenses.map((exp) =>
+            exp.id === expenseId ? { ...exp, ...updatedExpense } : exp,
+          ),
+        }
+      }),
+    )
+
+    api
+      .updateExpense(expenseId, {
+        monthId,
+        date: updatedExpense.date,
+        categoryKey: updatedExpense.categoryKey,
+        title: updatedExpense.title,
+        supplier: updatedExpense.supplier,
+        supplierCnpj: updatedExpense.supplierCnpj,
+        invoiceCode: updatedExpense.invoiceCode,
+        destination: updatedExpense.destination,
+        amount: updatedExpense.amount,
+        verifiedBy: updatedExpense.verifiedBy,
+        receiptPhoto: updatedExpense.receiptPhoto,
+        receiptItems: updatedExpense.receiptItems,
+        sourceChannel: 'ADMIN_MANUAL',
+      })
+      .then((updatedReport) => {
+        if (updatedReport?.id) {
+          setTransparencyReports((prev) =>
+            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+
+  function handleDeleteExpense(monthId, expenseId) {
+    setTransparencyReports((prev) =>
+      prev.map((rep) => {
+        if (rep.id !== monthId) return rep
+        return {
+          ...rep,
+          expenses: rep.expenses.filter((exp) => exp.id !== expenseId),
+        }
+      }),
+    )
+
+    api
+      .deleteExpense(expenseId)
+      .then((updatedReport) => {
+        if (updatedReport?.id) {
+          setTransparencyReports((prev) =>
+            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+
+  function handleAddIncome(monthId, newIncome) {
+    setTransparencyReports((prev) =>
+      prev.map((rep) => {
+        if (rep.id !== monthId) return rep
+        return {
+          ...rep,
+          recentIncomes: [newIncome, ...(rep.recentIncomes ?? [])],
+        }
+      }),
+    )
+
+    api
+      .launchIncome({
+        monthId,
+        date: newIncome.date,
+        source: newIncome.source,
+        note: newIncome.note,
+        amount: newIncome.amount,
+      })
+      .then((updatedReport) => {
+        if (updatedReport?.id) {
+          setTransparencyReports((prev) =>
+            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+
+  function handleUpdateIncome(monthId, incomeId, updatedIncome) {
+    setTransparencyReports((prev) =>
+      prev.map((rep) => {
+        if (rep.id !== monthId) return rep
+        return {
+          ...rep,
+          recentIncomes: (rep.recentIncomes ?? []).map((inc) =>
+            inc.id === incomeId ? { ...inc, ...updatedIncome } : inc,
+          ),
+        }
+      }),
+    )
+
+    api
+      .updateIncome(incomeId, {
+        monthId,
+        date: updatedIncome.date,
+        source: updatedIncome.source,
+        note: updatedIncome.note,
+        amount: updatedIncome.amount,
+      })
+      .then((updatedReport) => {
+        if (updatedReport?.id) {
+          setTransparencyReports((prev) =>
+            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+
+  function handleDeleteIncome(monthId, incomeId) {
+    setTransparencyReports((prev) =>
+      prev.map((rep) => {
+        if (rep.id !== monthId) return rep
+        return {
+          ...rep,
+          recentIncomes: (rep.recentIncomes ?? []).filter(
+            (inc) => inc.id !== incomeId,
+          ),
+        }
+      }),
+    )
+
+    api
+      .deleteIncome(incomeId)
+      .then((updatedReport) => {
+        if (updatedReport?.id) {
+          setTransparencyReports((prev) =>
+            prev.map((r) => (r.id === updatedReport.id ? updatedReport : r)),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+
   // Adoção unificada: remove da baia (se estava na feira), remove do LT (se estava alocado) e adiciona em adoptedPets
   function handleUnifiedAdoptAnimal(animalRecord, adopterInfo, originPen = null) {
     const protocolNum = String(196 + adoptedPets.length).padStart(4, '0')
@@ -1056,7 +1275,7 @@ function App() {
         adopterCpf: adopterInfo.adopterCpf,
         adopterPhone: adopterInfo.adopterPhone,
         adopterAddress: adopterInfo.adopterAddress,
-        staffResponsible: `${staffProfile.name} (Equipe VoluntariadPET)`,
+        staffResponsible: `${staffProfile.name} (${branding?.ongName || 'VoluntariadPET'})`,
         signatureText: adopterInfo.adopterName,
         signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
         verificationHash: adopterInfo.verificationHash,
@@ -1190,6 +1409,7 @@ function App() {
       <StaffLoginPage
         onBack={handleBackToHome}
         onLoginSuccess={handleStaffLoginSuccess}
+        branding={branding}
       />
     )
   }
@@ -1238,7 +1458,13 @@ function App() {
         onBack={handleBackToStaffMenu}
         reports={transparencyReports}
         staffName={staffProfile.name}
+        onCreateMonth={handleCreateReportMonth}
         onAddExpense={handleAddExpenseToReport}
+        onUpdateExpense={handleUpdateExpense}
+        onDeleteExpense={handleDeleteExpense}
+        onAddIncome={handleAddIncome}
+        onUpdateIncome={handleUpdateIncome}
+        onDeleteIncome={handleDeleteIncome}
         onOpenAccountability={() => handleOpenAccountability('launch-expense')}
       />
     )
@@ -1271,6 +1497,7 @@ function App() {
         isStaffMode={
           sponsorshipReturnView === 'staff-menu' || Boolean(staffSession)
         }
+        branding={branding}
       />
     )
   }
@@ -1280,6 +1507,7 @@ function App() {
       <MonthlyAccountabilityPage
         onBack={handleBackFromAccountability}
         reports={transparencyReports}
+        branding={branding}
       />
     )
   }
@@ -1302,6 +1530,7 @@ function App() {
         onBack={handleBackToHome}
         onRegisterFosterHome={handleRegisterFosterHome}
         onOpenFosterHomesList={handleOpenFosterHomes}
+        branding={branding}
       />
     )
   }
@@ -1315,6 +1544,7 @@ function App() {
         adoptedPets={adoptedPets}
         onAdoptedPetsChange={setAdoptedPets}
         baseAnimals={rescuedAnimals}
+        staffName={staffProfile.name}
         onOpenAdoptionJourney={(petName) =>
           handleOpenAdoptionJourney('fair-qr', petName)
         }
@@ -1329,6 +1559,7 @@ function App() {
         initialPetName={journeyPetName}
         onSubmitPetCheckIn={handleAddPetCheckIn}
         onTriggerRealSos={handleAddRealSosAlert}
+        branding={branding}
       />
     )
   }
@@ -1340,6 +1571,8 @@ function App() {
         sosAlerts={sosAlerts}
         recentChecks={recentChecks}
         onResolveSosAlert={handleResolveSosAlert}
+        onDeleteSosAlert={handleDeleteSosAlert}
+        onDeleteCheckIn={handleDeleteCheckIn}
       />
     )
   }
@@ -1371,6 +1604,7 @@ function App() {
             onOpenAdoptionJourney={() => handleOpenAdoptionJourney('home', '')}
             onOpenBecomeFoster={handleOpenBecomeFoster}
             onOpenSponsorshipQuotas={() => handleOpenSponsorshipQuotas('home')}
+            branding={branding}
           />
 
           <AdoptionFairSection

@@ -150,9 +150,12 @@ export function TelegramBotConfigPage({
   }
 
   function handleSimulateTelegramReceipt() {
+    const todayFormatted = new Date().toLocaleDateString('pt-BR')
+    const activeSender =
+      authorizedUsers[0]?.telegramUser || '@coordenacao_pet'
     const simulatedExpense = {
       id: `exp-tg-${Date.now()}`,
-      date: '25/11/2026',
+      date: todayFormatted,
       category:
         defaultCategoryKey === 'medicamentos'
           ? 'Medicamentos e Vacinas'
@@ -165,17 +168,16 @@ export function TelegramBotConfigPage({
       supplier: 'AgroPet Norte Distribuidora LTDA',
       supplierCnpj: '24.819.302/0001-44',
       invoiceCode: `NFC-e #TG-${Math.floor(10000 + Math.random() * 89999)}`,
-      destination:
-        'Extraído automaticamente via OCR do Bot do Telegram (@marinacosta_pet)',
+      destination: `Extraído automaticamente via OCR do Bot do Telegram (${activeSender})`,
       amount: 840.0,
-      verifiedBy: `${botUsername} · OCR Automático`,
+      verifiedBy: `${botUsername || '@VoluntariadPET_ContasBot'} · OCR Automático`,
       receiptItems: [
         '6x Ração Super Premium 15kg — R$ 750,00',
         '30x Sachês úmidos recuperação — R$ 90,00',
       ],
     }
 
-    onSimulateBotExpense?.('2026-11', simulatedExpense, true)
+    onSimulateBotExpense?.('', simulatedExpense, true)
     setSimulatedReceiptSent(true)
   }
 

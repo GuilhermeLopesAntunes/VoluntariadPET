@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   ArrowLeft,
   Calendar,
@@ -6,17 +7,22 @@ import {
   HeartHandshake,
   MessageCircle,
   PawPrint,
+  Trash2,
   TriangleAlert,
   User,
 } from 'lucide-react'
 import { buildSupportTutorWhatsAppUrl } from '../data/postAdoptionAlertsData'
+import { ConfirmDialog } from './ConfirmDialog'
 
 export function PostAdoptionAlertsPage({
   onBack,
   sosAlerts = [],
   recentChecks = [],
   onResolveSosAlert,
+  onDeleteSosAlert,
+  onDeleteCheckIn,
 }) {
+  const [confirmState, setConfirmState] = useState(null)
   return (
     <div className="mx-auto flow-root min-h-dvh max-w-md">
       <div className="mx-[16px] my-[24px] pb-8 space-y-6">
@@ -106,10 +112,29 @@ export function PostAdoptionAlertsPage({
                         </p>
                       </div>
 
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 tabular-nums">
-                        <Calendar className="h-3 w-3" aria-hidden="true" />
-                        <span>Dia {alert.adoptionDay} da adoção</span>
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 tabular-nums">
+                          <Calendar className="h-3 w-3" aria-hidden="true" />
+                          <span>Dia {alert.adoptionDay} da adoção</span>
+                        </span>
+                        {onDeleteSosAlert && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmState({
+                                title: `Excluir alerta SOS de ${alert.petName}?`,
+                                description:
+                                  'Este alerta será removido permanentemente do painel de pós-adoção.',
+                                onConfirm: () => onDeleteSosAlert(alert.id),
+                              })
+                            }
+                            aria-label={`Excluir alerta SOS de ${alert.petName}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-400 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/90 bg-stone-50 px-3 py-2 text-xs">
@@ -211,9 +236,28 @@ export function PostAdoptionAlertsPage({
                       </span>
                     </div>
 
-                    <span className="shrink-0 rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-600 tabular-nums">
-                      Dia {check.adoptionDay} da adoção
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="shrink-0 rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-600 tabular-nums">
+                        Dia {check.adoptionDay} da adoção
+                      </span>
+                      {onDeleteCheckIn && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmState({
+                              title: `Excluir check-in de ${check.petName}?`,
+                              description:
+                                'Este registro de check-in será removido permanentemente.',
+                              onConfirm: () => onDeleteCheckIn(check.id),
+                            })
+                          }
+                          aria-label={`Excluir check-in de ${check.petName}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-400 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {check.photo && (
@@ -240,6 +284,16 @@ export function PostAdoptionAlertsPage({
           </section>
         </main>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmState(null)
+        }}
+        title={confirmState?.title}
+        description={confirmState?.description}
+        onConfirm={confirmState?.onConfirm}
+      />
     </div>
   )
 }

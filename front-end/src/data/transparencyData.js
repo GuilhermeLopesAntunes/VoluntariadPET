@@ -69,6 +69,39 @@ export function buildPixBrCodePayload({
 
 export const ONG_PIX_BR_CODE = buildPixBrCodePayload()
 
+export function buildBrandingPixInfo(branding, { txid = ONG_PIX_TXID, amount = null } = {}) {
+  const displayKey = (branding?.pixKey || ONG_PIX_CNPJ).trim()
+  const rawKey = /^[\d./-]+$/.test(displayKey)
+    ? displayKey.replace(/\D/g, '')
+    : displayKey
+  const beneficiary = (branding?.ongName || ONG_PIX_BENEFICIARY)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, '')
+    .trim() || ONG_PIX_BENEFICIARY
+  const cityRaw = (branding?.cityState || ONG_PIX_CITY).split(/[/-]/)[0] || ONG_PIX_CITY
+  const city = cityRaw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, '')
+    .trim() || ONG_PIX_CITY
+
+  return {
+    pixKeyDisplay: displayKey,
+    beneficiaryDisplay: branding?.ongName || ONG_PIX_BENEFICIARY,
+    cityDisplay: branding?.cityState || 'Montes Claros/MG',
+    brCode: buildPixBrCodePayload({
+      pixKey: rawKey,
+      merchantName: beneficiary,
+      merchantCity: city,
+      txid,
+      amount,
+    }),
+  }
+}
+
 // Codificador QR Code real ISO/IEC 18004 (Byte mode, Nível L, Versão 5 -> 37x37 módulos)
 // Permite leitura real pela câmera dos aplicativos bancários (Pix QR Code)
 const QR_VERSION = 5
@@ -327,413 +360,6 @@ export function buildRealQrCodeMatrix(payloadText = ONG_PIX_BR_CODE) {
 
   return matrix
 }
-
-// Relatórios mensais de Prestação de Contas para filtro por mês na Transparência
-export const MONTHLY_TRANSPARENCY_REPORTS = [
-  {
-    id: '2026-11',
-    shortLabel: 'Nov/2026',
-    monthLabel: 'Novembro de 2026',
-    updatedAt: 'Atualizado hoje às 18:40',
-    auditStatus: '100% dos cupons fiscais conferidos e auditados',
-    summary: {
-      previousBalance: 1480.0,
-      totalIncome: 9840.0,
-      totalExpenses: 8795.5,
-      currentBalance: 2524.5,
-      donorsCount: 114,
-      animalsHelpedCount: 47,
-      bankFeesTotal: 0,
-    },
-    allocationBreakdown: [
-      {
-        id: 'alloc-racao',
-        label: 'Ração, sachês e suplementação nutricional',
-        amount: 4680.0,
-        percentage: 53,
-      },
-      {
-        id: 'alloc-vet',
-        label: 'Medicamentos, vacinas V10/V5 e antiparasitários',
-        amount: 2645.5,
-        percentage: 30,
-      },
-      {
-        id: 'alloc-castracao',
-        label: 'Castrações, exames FIV/FeLV e internações',
-        amount: 1470.0,
-        percentage: 17,
-      },
-      {
-        id: 'alloc-taxas',
-        label: 'Taxas bancárias, comissões ou intermediários',
-        amount: 0.0,
-        percentage: 0,
-      },
-    ],
-    expenses: [
-      {
-        id: 'exp-01',
-        date: '22/11/2026',
-        category: 'Ração e Nutrição',
-        categoryKey: 'racao',
-        title: '18 sacos de Ração Super Premium 15kg (Cães e Filhotes)',
-        supplier: 'AgroPet Norte Distribuidora LTDA',
-        supplierCnpj: '24.819.302/0001-44',
-        invoiceCode: 'NF-e #000.418.920',
-        destination: 'Distribuído entre 9 Lares Temporários (31 cães acolhidos)',
-        amount: 2890.0,
-        verifiedBy: 'Marina Costa · Equipe Financeira',
-        receiptItems: [
-          '12x Ração Cães Adultos 15kg — R$ 1.980,00',
-          '6x Ração Filhotes 15kg — R$ 910,00',
-        ],
-      },
-      {
-        id: 'exp-02',
-        date: '19/11/2026',
-        category: 'Medicamentos e Vacinas',
-        categoryKey: 'medicamentos',
-        title: 'Lote de Vacinas V10, Antirrábica, Vermífugos e Bravecto',
-        supplier: 'VetFarma Suprimentos Veterinários',
-        supplierCnpj: '17.502.118/0001-09',
-        invoiceCode: 'NF-e #000.109.541',
-        destination:
-          'Imunização dos animais da Feira de Adoção e recém-resgatados',
-        amount: 1645.5,
-        verifiedBy: 'Dr. Rafael Mendes (CRMV-MG 19.402)',
-        receiptItems: [
-          '25x Doses Vacina Polivalente Importada — R$ 950,00',
-          '15x Antipulgas e Carrapatos Mastigável — R$ 485,50',
-          '10x Caixas Vermífugo Amplo Espectro — R$ 210,00',
-        ],
-      },
-      {
-        id: 'exp-03',
-        date: '15/11/2026',
-        category: 'Clínica e Castração',
-        categoryKey: 'veterinario',
-        title:
-          'Mutirão de 7 Castrações + 8 Testes Rápidos FIV/FeLV e Leishmaniose',
-        supplier: 'Clínica Veterinária São Francisco de Assis',
-        supplierCnpj: '08.941.773/0001-62',
-        invoiceCode: 'NFS-e #2026/004812',
-        destination:
-          'Preparo sanitário de Pipoca, Thor, Amora, Caramelo e +4 animais',
-        amount: 1470.0,
-        verifiedBy: 'Dra. Camila Pires (CRMV-MG 14.880)',
-        receiptItems: [
-          '7x Procedimentos cirúrgicos de castração com medicação pós — R$ 1.050,00',
-          '8x Testes rápidos FIV/FeLV + DPP Leishmaniose — R$ 420,00',
-        ],
-      },
-      {
-        id: 'exp-04',
-        date: '10/11/2026',
-        category: 'Ração e Nutrição',
-        categoryKey: 'racao',
-        title: 'Ração Felinos Castrados 10kg, Sachês Úmidos e Areia Higiênica',
-        supplier: 'Casa do Criador Montes Claros',
-        supplierCnpj: '31.405.882/0001-15',
-        invoiceCode: 'NFC-e #000.089.312',
-        destination: 'Lares temporários de felinos (16 gatos acolhidos)',
-        amount: 1790.0,
-        verifiedBy: 'Marina Costa · Equipe Financeira',
-        receiptItems: [
-          '8x Ração Gatos Castrados 10,1kg — R$ 1.280,00',
-          '120x Sachês úmidos recuperação nutricional — R$ 310,00',
-          '10x Pacotes Areia Biodegradável 12kg — R$ 200,00',
-        ],
-      },
-      {
-        id: 'exp-05',
-        date: '05/11/2026',
-        category: 'Medicamentos e Vacinas',
-        categoryKey: 'medicamentos',
-        title: 'Antibióticos, Colírios, Soro Ringer e Curativos de Resgate',
-        supplier: 'Farmácia Veterinária Vida Animal',
-        supplierCnpj: '11.290.654/0001-81',
-        invoiceCode: 'NF-e #000.064.118',
-        destination:
-          'Tratamento de 5 animais resgatados com desidratação e dermatite',
-        amount: 1000.0,
-        verifiedBy: 'Dr. Rafael Mendes (CRMV-MG 19.402)',
-        receiptItems: [
-          'Kit antibióticos Doxiciclina e Cefalexina — R$ 440,00',
-          'Shampoos terapêuticos, pomadas cicatrizantes e gazes — R$ 360,00',
-          'Caixas de fluidoterapia e vitaminas — R$ 200,00',
-        ],
-      },
-    ],
-    recentIncomes: [
-      {
-        id: 'inc-01',
-        date: '22/11/2026',
-        source: 'Doações via Pix (68 apoiadores na semana)',
-        note: 'Conta CNPJ · Taxa R$ 0,00',
-        amount: 3420.0,
-      },
-      {
-        id: 'inc-02',
-        date: '16/11/2026',
-        source: 'Cotas mensais de apadrinhamento (32 padrinhos ativos)',
-        note: 'Fundo dedicado a ração e vacinas',
-        amount: 3840.0,
-      },
-      {
-        id: 'inc-03',
-        date: '08/11/2026',
-        source: 'Campanha Pix Emergencial · Resgate e Castração',
-        note: '14 doações diretas via QR Code Pix',
-        amount: 2580.0,
-      },
-    ],
-  },
-  {
-    id: '2026-10',
-    shortLabel: 'Out/2026',
-    monthLabel: 'Outubro de 2026',
-    updatedAt: 'Fechamento auditado em 31/10/2026',
-    auditStatus: '100% dos cupons fiscais conferidos e auditados',
-    summary: {
-      previousBalance: 1120.0,
-      totalIncome: 8650.0,
-      totalExpenses: 8290.0,
-      currentBalance: 1480.0,
-      donorsCount: 98,
-      animalsHelpedCount: 41,
-      bankFeesTotal: 0,
-    },
-    allocationBreakdown: [
-      {
-        id: 'alloc-racao-10',
-        label: 'Ração, sachês e suplementação nutricional',
-        amount: 4310.0,
-        percentage: 52,
-      },
-      {
-        id: 'alloc-vet-10',
-        label: 'Medicamentos, vacinas V10/V5 e antiparasitários',
-        amount: 2320.0,
-        percentage: 28,
-      },
-      {
-        id: 'alloc-castracao-10',
-        label: 'Castrações, exames FIV/FeLV e internações',
-        amount: 1660.0,
-        percentage: 20,
-      },
-      {
-        id: 'alloc-taxas-10',
-        label: 'Taxas bancárias, comissões ou intermediários',
-        amount: 0.0,
-        percentage: 0,
-      },
-    ],
-    expenses: [
-      {
-        id: 'exp-10-01',
-        date: '26/10/2026',
-        category: 'Ração e Nutrição',
-        categoryKey: 'racao',
-        title: '16 sacos de Ração Cães Adultos e Filhotes 15kg',
-        supplier: 'AgroPet Norte Distribuidora LTDA',
-        supplierCnpj: '24.819.302/0001-44',
-        invoiceCode: 'NF-e #000.397.104',
-        destination: 'Abastecimento mensal de 8 Lares Temporários',
-        amount: 2610.0,
-        verifiedBy: 'Marina Costa · Equipe Financeira',
-        receiptItems: [
-          '11x Ração Cães Adultos 15kg — R$ 1.815,00',
-          '5x Ração Filhotes 15kg — R$ 795,00',
-        ],
-      },
-      {
-        id: 'exp-10-02',
-        date: '18/10/2026',
-        category: 'Clínica e Castração',
-        categoryKey: 'veterinario',
-        title: '8 Castrações + Internação e Cirurgia Ortopédica de Resgate',
-        supplier: 'Clínica Veterinária São Francisco de Assis',
-        supplierCnpj: '08.941.773/0001-62',
-        invoiceCode: 'NFS-e #2026/004389',
-        destination: 'Mutirão mensal de esterilização e resgate do cão Bento',
-        amount: 1660.0,
-        verifiedBy: 'Dra. Camila Pires (CRMV-MG 14.880)',
-        receiptItems: [
-          '8x Procedimentos de castração com medicação — R$ 1.200,00',
-          'Internação 48h + Raio-X e imobilização — R$ 460,00',
-        ],
-      },
-      {
-        id: 'exp-10-03',
-        date: '11/10/2026',
-        category: 'Medicamentos e Vacinas',
-        categoryKey: 'medicamentos',
-        title: 'Reposição de Vacinas Múltiplas, Vermífugos e Antipulgas',
-        supplier: 'VetFarma Suprimentos Veterinários',
-        supplierCnpj: '17.502.118/0001-09',
-        invoiceCode: 'NF-e #000.102.880',
-        destination: 'Protocolo sanitário dos animais encaminhados para feira',
-        amount: 2320.0,
-        verifiedBy: 'Dr. Rafael Mendes (CRMV-MG 19.402)',
-        receiptItems: [
-          '30x Doses Vacinas V10 e V5 — R$ 1.380,00',
-          '22x Pipetas Antipulgas e Carrapatos — R$ 640,00',
-          '15x Caixas de Vermífugo e Giardicida — R$ 300,00',
-        ],
-      },
-      {
-        id: 'exp-10-04',
-        date: '04/10/2026',
-        category: 'Ração e Nutrição',
-        categoryKey: 'racao',
-        title: 'Ração Gatos Castrados, Sachês e Granulado Higiênico',
-        supplier: 'Casa do Criador Montes Claros',
-        supplierCnpj: '31.405.882/0001-15',
-        invoiceCode: 'NFC-e #000.084.910',
-        destination: 'Manutenção dos felinos acolhidos em LTs',
-        amount: 1700.0,
-        verifiedBy: 'Marina Costa · Equipe Financeira',
-        receiptItems: [
-          '8x Ração Gatos Castrados 10,1kg — R$ 1.240,00',
-          '100x Sachês úmidos felinos — R$ 270,00',
-          '10x Areia higiênica biodegradável — R$ 190,00',
-        ],
-      },
-    ],
-    recentIncomes: [
-      {
-        id: 'inc-10-01',
-        date: '28/10/2026',
-        source: 'Doações via Pix (89 apoiadores no mês)',
-        note: 'Conta CNPJ · Taxa R$ 0,00',
-        amount: 5050.0,
-      },
-      {
-        id: 'inc-10-02',
-        date: '15/10/2026',
-        source: 'Cotas mensais de apadrinhamento (30 padrinhos ativos)',
-        note: 'Fundo dedicado a ração e vacinas',
-        amount: 3600.0,
-      },
-    ],
-  },
-  {
-    id: '2026-09',
-    shortLabel: 'Set/2026',
-    monthLabel: 'Setembro de 2026',
-    updatedAt: 'Fechamento auditado em 30/09/2026',
-    auditStatus: '100% dos cupons fiscais conferidos e auditados',
-    summary: {
-      previousBalance: 890.0,
-      totalIncome: 7920.0,
-      totalExpenses: 7690.0,
-      currentBalance: 1120.0,
-      donorsCount: 86,
-      animalsHelpedCount: 38,
-      bankFeesTotal: 0,
-    },
-    allocationBreakdown: [
-      {
-        id: 'alloc-racao-09',
-        label: 'Ração, sachês e suplementação nutricional',
-        amount: 4150.0,
-        percentage: 54,
-      },
-      {
-        id: 'alloc-vet-09',
-        label: 'Medicamentos, vacinas V10/V5 e antiparasitários',
-        amount: 2150.0,
-        percentage: 28,
-      },
-      {
-        id: 'alloc-castracao-09',
-        label: 'Castrações, exames FIV/FeLV e internações',
-        amount: 1390.0,
-        percentage: 18,
-      },
-      {
-        id: 'alloc-taxas-09',
-        label: 'Taxas bancárias, comissões ou intermediários',
-        amount: 0.0,
-        percentage: 0,
-      },
-    ],
-    expenses: [
-      {
-        id: 'exp-09-01',
-        date: '24/09/2026',
-        category: 'Ração e Nutrição',
-        categoryKey: 'racao',
-        title: '22 sacos de Ração Cães e Gatos + Suplemento para Filhotes',
-        supplier: 'AgroPet Norte Distribuidora LTDA',
-        supplierCnpj: '24.819.302/0001-44',
-        invoiceCode: 'NF-e #000.371.512',
-        destination: 'Distribuído entre 7 Lares Temporários ativos',
-        amount: 4150.0,
-        verifiedBy: 'Marina Costa · Equipe Financeira',
-        receiptItems: [
-          '15x Ração Cães Adultos 15kg — R$ 2.475,00',
-          '7x Ração Gatos Castrados 10kg — R$ 1.120,00',
-          'Latas de leite sucedâneo e vitaminas filhotes — R$ 555,00',
-        ],
-      },
-      {
-        id: 'exp-09-02',
-        date: '14/09/2026',
-        category: 'Medicamentos e Vacinas',
-        categoryKey: 'medicamentos',
-        title: 'Compra de Vacinas, Antibióticos e Testes Rápidos',
-        supplier: 'Farmácia Veterinária Vida Animal',
-        supplierCnpj: '11.290.654/0001-81',
-        invoiceCode: 'NF-e #000.058.301',
-        destination: 'Atendimento clínico dos resgates de setembro',
-        amount: 2150.0,
-        verifiedBy: 'Dr. Rafael Mendes (CRMV-MG 19.402)',
-        receiptItems: [
-          '24x Doses Vacina Polivalente — R$ 1.080,00',
-          'Medicamentos antimicrobianos e anti-inflamatórios — R$ 650,00',
-          '12x Testes rápidos FIV/FeLV e Leishmaniose — R$ 420,00',
-        ],
-      },
-      {
-        id: 'exp-09-03',
-        date: '07/09/2026',
-        category: 'Clínica e Castração',
-        categoryKey: 'veterinario',
-        title: 'Mutirão de 9 Castrações (Fêmeas e Machos Resgatados)',
-        supplier: 'Clínica Veterinária São Francisco de Assis',
-        supplierCnpj: '08.941.773/0001-62',
-        invoiceCode: 'NFS-e #2026/003914',
-        destination: 'Esterilização antes da Feira de Adoção da Praça Central',
-        amount: 1390.0,
-        verifiedBy: 'Dra. Camila Pires (CRMV-MG 14.880)',
-        receiptItems: [
-          '9x Cirurgias de castração com kit pós-operatório — R$ 1.390,00',
-        ],
-      },
-    ],
-    recentIncomes: [
-      {
-        id: 'inc-09-01',
-        date: '25/09/2026',
-        source: 'Doações via Pix (62 apoiadores no mês)',
-        note: 'Conta CNPJ · Taxa R$ 0,00',
-        amount: 4680.0,
-      },
-      {
-        id: 'inc-09-02',
-        date: '12/09/2026',
-        source: 'Cotas mensais de apadrinhamento (27 padrinhos ativos)',
-        note: 'Fundo dedicado a ração e vacinas',
-        amount: 3240.0,
-      },
-    ],
-  },
-]
-
-export const MONTHLY_TRANSPARENCY_REPORT = MONTHLY_TRANSPARENCY_REPORTS[0]
 
 export function formatBrlCurrency(value) {
   return Number(value ?? 0).toLocaleString('pt-BR', {

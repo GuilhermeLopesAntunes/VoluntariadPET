@@ -21,6 +21,7 @@ import {
 } from '../data/fairQrData'
 import { createEntityId } from '../data/fosterHomesData'
 import { api } from '../services/api'
+import { ConfirmDialog } from './ConfirmDialog'
 import { FairPenQrTotemModal } from './FairPenQrTotemModal'
 import { FairPenScannedPage } from './FairPenScannedPage'
 
@@ -32,6 +33,7 @@ export function AdoptionFairQrPage({
   adoptedPets: externalAdoptedPets,
   onAdoptedPetsChange,
   baseAnimals: externalBaseAnimals,
+  staffName = 'Coordenação VoluntariadPET',
 }) {
   const [internalPens, setInternalPens] = useState([])
   const [internalAdoptedPets, setInternalAdoptedPets] = useState([])
@@ -396,73 +398,19 @@ export function AdoptionFairQrPage({
       .catch(() => {})
   }
 
-  function handleQuickMarkAdopted(pen, penAnimal) {
-    const protocolNum = String(196 + adoptedPets.length).padStart(4, '0')
-    const newAdopted = {
-      id: createEntityId('adopted'),
-      animalId: penAnimal.animalId,
-      photo: penAnimal.photo,
-      name: penAnimal.name,
-      species: penAnimal.species,
-      sex: penAnimal.sex,
-      size: penAnimal.size,
-      weight: penAnimal.weight ?? '',
-      differentiation: penAnimal.differentiation,
-      penLabel: formatPenTitle(pen),
-      adoptedAt: 'Agora mesmo',
-      term: {
-        protocol: `TERMO-2026-${protocolNum}`,
-        signedAt: '22/11/2026 · Assinado na feira',
-        adopterName: 'Carlos Eduardo Figueiredo',
-        adopterCpf: '142.619.402-11',
-        adopterPhone: '+55 (38) 99931-4820',
-        adopterAddress: 'Rua Santa Terezinha, 85 · Centro, Montes Claros/MG',
-        staffResponsible: 'Marina Costa (Equipe VoluntariadPET)',
-        signatureText: 'Carlos Eduardo Figueiredo',
-        signatureDataUrl: null,
-        verificationHash:
-          'e4b19a07c53d82f46a9103b8c7d25e14f903a8c62d7b41e58a0c39f2d74e1865',
-        healthSummary:
-          'Avaliação veterinária em dia, vermifugado e apto para adoção responsável',
-        comfortAnswers: {
-          housingType: 'Casa com quintal murado',
-          escapeSafety: 'Totalmente telado e portão fechado',
-          otherAnimals: 'Não possuo outros animais',
-          environment: 'Livre dentro de casa',
-        },
-      },
-    }
+  // Modal: Confirmar exclusão de cercadinho ou animal do cercadinho
+  const [confirmDeleteState, setConfirmDeleteState] = useState(null)
 
-    setAdoptedPets((prev) => [newAdopted, ...prev])
-    handleRemoveAnimalFromPen(pen.id, penAnimal.id)
-
-    api
-      .confirmAdoption({
-        animalId: penAnimal.animalId,
-        penId: pen.id,
-        originLocationLabel: formatPenTitle(pen),
-        differentiation: penAnimal.differentiation,
-        adopterName: newAdopted.term.adopterName,
-        adopterCpf: newAdopted.term.adopterCpf,
-        adopterPhone: newAdopted.term.adopterPhone,
-        adopterAddress: newAdopted.term.adopterAddress,
-        signatureDataUrl: null,
-        verificationHash: newAdopted.term.verificationHash,
-        comfortAnswers: newAdopted.term.comfortAnswers,
-      })
-      .then((savedAdoption) => {
-        if (savedAdoption?.id) {
-          setAdoptedPets((prev) =>
-            prev.map((a) => (a.id === newAdopted.id ? savedAdoption : a)),
-          )
-        }
-      })
-      .catch(() => {})
+  function handleQuickMarkAdopted(pen) {
+    // Abre a ficha pública do cercadinho para registrar a adoção real com termo e assinatura digital
+    setScannedPenId(pen.id)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   function handleVisitorAdoptAnimal(pen, penAnimal, adopterInfo) {
     const protocolNum = String(196 + adoptedPets.length).padStart(4, '0')
     const protocol = `TERMO-2026-${protocolNum}`
+    const todayFormatted = new Date().toLocaleDateString('pt-BR')
     const healthText =
       penAnimal.healthChecklist?.length > 0
         ? penAnimal.healthChecklist.join(', ')
@@ -482,12 +430,12 @@ export function AdoptionFairQrPage({
       adoptedAt: 'Agora pelo QR Code',
       term: {
         protocol,
-        signedAt: '22/11/2026 · Assinado via QR Code na feira',
+        signedAt: `${todayFormatted} · Assinado via QR Code na feira`,
         adopterName: adopterInfo.adopterName,
         adopterCpf: adopterInfo.adopterCpf,
         adopterPhone: adopterInfo.adopterPhone,
         adopterAddress: adopterInfo.adopterAddress,
-        staffResponsible: 'Marina Costa (Equipe VoluntariadPET)',
+        staffResponsible: staffName,
         signatureText: adopterInfo.adopterName,
         signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
         verificationHash: adopterInfo.verificationHash,
@@ -641,7 +589,13 @@ export function AdoptionFairQrPage({
 
                       <button
                         type="button"
-                        onClick={() => handleDeletePen(pen.id)}
+                        onClick={() =>
+                          setConfirmDeleteState({
+                            title: `Excluir Cercadinho #${pen.number}?`,
+                            description: `Tem certeza que deseja excluir o Cercadinho #${pen.number}? Os animais continuarão salvos na base da ONG.`,
+                            onConfirm: () => handleDeletePen(pen.id),
+                          })
+                        }
                         aria-label={`Excluir Cercadinho #${pen.number}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 shadow-2xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
                       >
@@ -742,7 +696,15 @@ export function AdoptionFairQrPage({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handleRemoveAnimalFromPen(pen.id, animal.id)
+                                  setConfirmDeleteState({
+                                    title: `Remover ${animal.name} do cercadinho?`,
+                                    description: `${animal.name} será retirado apenas deste cercadinho, mas continuará na base de animais resgatados.`,
+                                    onConfirm: () =>
+                                      handleRemoveAnimalFromPen(
+                                        pen.id,
+                                        animal.id,
+                                      ),
+                                  })
                                 }
                                 aria-label={`Remover ${animal.name} do cercadinho`}
                                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-stone-400 hover:bg-red-50 hover:text-red-700 cursor-pointer"
@@ -1659,6 +1621,16 @@ export function AdoptionFairQrPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteState(null)
+        }}
+        title={confirmDeleteState?.title}
+        description={confirmDeleteState?.description}
+        onConfirm={confirmDeleteState?.onConfirm}
+      />
     </div>
   )
 }

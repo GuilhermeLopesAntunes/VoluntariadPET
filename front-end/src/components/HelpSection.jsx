@@ -14,17 +14,15 @@ import {
   X,
 } from 'lucide-react'
 import {
-  ONG_PIX_BENEFICIARY,
-  ONG_PIX_BR_CODE,
-  ONG_PIX_CNPJ,
+  buildBrandingPixInfo,
   buildRealQrCodeMatrix,
 } from '../data/transparencyData'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import { HelpActionItem } from './HelpActionItem'
 
-const PIX_QR_MATRIX = buildRealQrCodeMatrix(ONG_PIX_BR_CODE)
-
-function PixScannableQrSvg({ className = 'h-44 w-44' }) {
-  const moduleCount = PIX_QR_MATRIX.length
+function PixScannableQrSvg({ payload, beneficiary, className = 'h-44 w-44' }) {
+  const matrix = buildRealQrCodeMatrix(payload)
+  const moduleCount = matrix.length
   const quietZone = 3
   const viewBoxSize = moduleCount + quietZone * 2
 
@@ -34,10 +32,10 @@ function PixScannableQrSvg({ className = 'h-44 w-44' }) {
       shapeRendering="crispEdges"
       className={className}
       role="img"
-      aria-label={`QR Code Pix oficial da ONG ${ONG_PIX_BENEFICIARY}`}
+      aria-label={`QR Code Pix oficial da ONG ${beneficiary}`}
     >
       <rect width={viewBoxSize} height={viewBoxSize} fill="#ffffff" />
-      {PIX_QR_MATRIX.map((row, rIdx) =>
+      {matrix.map((row, rIdx) =>
         row.map((isDark, cIdx) =>
           isDark ? (
             <rect
@@ -113,14 +111,17 @@ export function HelpSection({
   onOpenAdoptionJourney,
   onOpenBecomeFoster,
   onOpenSponsorshipQuotas,
+  branding = DEFAULT_BRANDING_CONFIG,
 }) {
   const [selectedItem, setSelectedItem] = useState(null)
   const [copiedKey, setCopiedKey] = useState(false)
   const [copiedBrCode, setCopiedBrCode] = useState(false)
 
+  const pixInfo = buildBrandingPixInfo(branding)
+
   async function handleCopyPixKey() {
     try {
-      await navigator.clipboard.writeText(ONG_PIX_CNPJ)
+      await navigator.clipboard.writeText(pixInfo.pixKeyDisplay)
       setCopiedKey(true)
       setTimeout(() => setCopiedKey(false), 2000)
     } catch {
@@ -130,7 +131,7 @@ export function HelpSection({
 
   async function handleCopyPixBrCode() {
     try {
-      await navigator.clipboard.writeText(ONG_PIX_BR_CODE)
+      await navigator.clipboard.writeText(pixInfo.brCode)
       setCopiedBrCode(true)
       setTimeout(() => setCopiedBrCode(false), 2000)
     } catch {
@@ -245,7 +246,7 @@ export function HelpSection({
                           Chave Pix (CNPJ)
                         </span>
                         <span className="font-mono text-sm font-semibold text-stone-900">
-                          {ONG_PIX_CNPJ}
+                          {pixInfo.pixKeyDisplay}
                         </span>
                       </div>
                       <button
@@ -284,7 +285,11 @@ export function HelpSection({
                       </p>
 
                       <div className="my-2.5 rounded-xl border border-stone-200 bg-white p-2 shadow-2xs">
-                        <PixScannableQrSvg className="h-40 w-40" />
+                        <PixScannableQrSvg
+                          payload={pixInfo.brCode}
+                          beneficiary={pixInfo.beneficiaryDisplay}
+                          className="h-40 w-40"
+                        />
                       </div>
 
                       <button

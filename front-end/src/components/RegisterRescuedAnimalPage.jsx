@@ -17,6 +17,7 @@ import {
   createEntityId,
 } from '../data/fosterHomesData'
 import { CreateAnimalForm } from './CreateAnimalForm'
+import { ConfirmDialog } from './ConfirmDialog'
 
 export function RegisterRescuedAnimalPage({
   onBack,
@@ -34,6 +35,7 @@ export function RegisterRescuedAnimalPage({
   const [editingPet, setEditingPet] = useState(null)
   const [editFormValue, setEditFormValue] = useState(INITIAL_ANIMAL_FORM)
   const [editError, setEditError] = useState('')
+  const [confirmDeletePet, setConfirmDeletePet] = useState(null)
 
   function handleOpenEditPet(pet) {
     setEditingPet(pet)
@@ -334,7 +336,7 @@ export function RegisterRescuedAnimalPage({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDeleteAnimal?.(pet.id)}
+                      onClick={() => setConfirmDeletePet(pet)}
                       aria-label={`Excluir ${pet.name}`}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
                     >
@@ -416,6 +418,18 @@ export function RegisterRescuedAnimalPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeletePet)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeletePet(null)
+        }}
+        title={`Excluir ${confirmDeletePet?.name}?`}
+        description="Este animal será removido do banco de dados da ONG, dos cercadinhos e de eventuais lares temporários."
+        onConfirm={() => {
+          if (confirmDeletePet) onDeleteAnimal?.(confirmDeletePet.id)
+        }}
+      />
     </div>
   )
 }

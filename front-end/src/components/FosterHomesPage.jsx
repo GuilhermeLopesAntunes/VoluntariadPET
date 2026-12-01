@@ -21,6 +21,7 @@ import {
 } from '../data/fosterHomesData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
 import { api } from '../services/api'
+import { ConfirmDialog } from './ConfirmDialog'
 import { CreateAnimalForm } from './CreateAnimalForm'
 import { FosterHomeCard } from './FosterHomeCard'
 import { WhatsAppInput } from './WhatsAppInput'
@@ -44,6 +45,7 @@ export function FosterHomesPage({
   // Estado do modal "Cadastrar novo LT" ou "Editar LT"
   const [createOpen, setCreateOpen] = useState(false)
   const [editingHomeId, setEditingHomeId] = useState(null)
+  const [confirmDeleteHome, setConfirmDeleteHome] = useState(null)
   const [newName, setNewName] = useState('')
   const [newNeighborhood, setNewNeighborhood] = useState('')
   const [newCapacity, setNewCapacity] = useState('3')
@@ -507,7 +509,7 @@ export function FosterHomesPage({
                   home={home}
                   onSelect={handleOpenAllocate}
                   onEdit={handleOpenEditHome}
-                  onDelete={handleDeleteHome}
+                  onDelete={(target) => setConfirmDeleteHome(target)}
                 />
               ))
             ) : (
@@ -1090,6 +1092,18 @@ export function FosterHomesPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteHome)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteHome(null)
+        }}
+        title={`Excluir "${confirmDeleteHome?.name}"?`}
+        description="Este lar temporário será removido permanentemente do banco de dados da equipe."
+        onConfirm={() => {
+          if (confirmDeleteHome) handleDeleteHome(confirmDeleteHome)
+        }}
+      />
     </div>
   )
 }

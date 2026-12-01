@@ -1,6 +1,19 @@
 // Cliente HTTP centralizado para comunicação com a API Spring Boot + MySQL
 
 const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_URL || ''
+const SESSION_STORAGE_AUTH_KEY = 'voluntariadpet_auth_session'
+
+function getStoredAuthToken() {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_AUTH_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed?.token || null
+  } catch {
+    return null
+  }
+}
 
 async function requestJson(path, options = {}) {
   const url = path.startsWith('http')
@@ -11,8 +24,10 @@ async function requestJson(path, options = {}) {
         ? path
         : `/${path}`
 
+  const token = getStoredAuthToken()
   const headers = {
     'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
   }
 
@@ -80,6 +95,16 @@ export const api = {
     requestJson('/api/staff/branding', {
       method: 'PUT',
       body: JSON.stringify(payload),
+    }),
+  listStaffMembers: () => requestJson('/api/staff/members'),
+  updateStaffMember: (memberId, payload) =>
+    requestJson(`/api/staff/members/${encodeURIComponent(memberId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteStaffMember: (memberId) =>
+    requestJson(`/api/staff/members/${encodeURIComponent(memberId)}`, {
+      method: 'DELETE',
     }),
 
   // 2. Animais Resgatados
@@ -175,11 +200,16 @@ export const api = {
     }),
 
   // 5. Pós-Adoção, Check-in & SOS Pré-Devolução
+  listJourneyPhases: () => requestJson('/api/post-adoption/journey-phases'),
   listCheckIns: () => requestJson('/api/post-adoption/check-ins'),
   createCheckIn: (payload) =>
     requestJson('/api/post-adoption/check-ins', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  deleteCheckIn: (checkInId) =>
+    requestJson(`/api/post-adoption/check-ins/${encodeURIComponent(checkInId)}`, {
+      method: 'DELETE',
     }),
   listSosAlerts: () => requestJson('/api/post-adoption/sos-alerts'),
   createSosAlert: (payload) =>
@@ -194,6 +224,10 @@ export const api = {
         method: 'PATCH',
       },
     ),
+  deleteSosAlert: (alertId) =>
+    requestJson(`/api/post-adoption/sos-alerts/${encodeURIComponent(alertId)}`, {
+      method: 'DELETE',
+    }),
 
   // 6. Financeiro, Cotas, Transparência & Bot Telegram
   getPixInfo: () => requestJson('/api/finance/pix-info'),
@@ -219,11 +253,51 @@ export const api = {
     }),
   listTransparencyReports: () =>
     requestJson('/api/finance/transparency/reports'),
+  createTransparencyMonth: (payload) =>
+    requestJson('/api/finance/transparency/reports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   launchExpense: (payload) =>
     requestJson('/api/finance/transparency/expenses', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateExpense: (expenseId, payload) =>
+    requestJson(
+      `/api/finance/transparency/expenses/${encodeURIComponent(expenseId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    ),
+  deleteExpense: (expenseId) =>
+    requestJson(
+      `/api/finance/transparency/expenses/${encodeURIComponent(expenseId)}`,
+      {
+        method: 'DELETE',
+      },
+    ),
+  launchIncome: (payload) =>
+    requestJson('/api/finance/transparency/incomes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateIncome: (incomeId, payload) =>
+    requestJson(
+      `/api/finance/transparency/incomes/${encodeURIComponent(incomeId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    ),
+  deleteIncome: (incomeId) =>
+    requestJson(
+      `/api/finance/transparency/incomes/${encodeURIComponent(incomeId)}`,
+      {
+        method: 'DELETE',
+      },
+    ),
   getTelegramBotConfig: () => requestJson('/api/finance/telegram-bot'),
   updateTelegramBotConfig: (payload) =>
     requestJson('/api/finance/telegram-bot', {

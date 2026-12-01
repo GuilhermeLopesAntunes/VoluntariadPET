@@ -36,14 +36,12 @@ export function AdoptionJourneyPage({
   initialPetName = '',
   onSubmitPetCheckIn,
   onTriggerRealSos,
+  branding,
 }) {
   const [activePhaseId, setActivePhaseId] = useState(
     ADOPTION_JOURNEY_PHASES[0].id,
   )
-  const [completedTasks, setCompletedTasks] = useState({
-    'd1-1': true,
-    'd1-3': true,
-  })
+  const [completedTasks, setCompletedTasks] = useState({})
 
   // Modal: Dúvidas Frequentes (FAQ)
   const [faqOpen, setFaqOpen] = useState(false)
@@ -236,7 +234,7 @@ export function AdoptionJourneyPage({
             </span>
             <div>
               <p className="text-sm font-extrabold tracking-tight text-stone-900">
-                VoluntariadPET
+                {branding?.ongName || 'VoluntariadPET'}
               </p>
               <p className="text-[11px] font-medium text-stone-500">
                 Guia e acolhimento pós-adoção

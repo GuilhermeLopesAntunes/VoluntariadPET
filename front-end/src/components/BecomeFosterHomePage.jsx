@@ -5,14 +5,15 @@ import {
   CheckCircle2,
   Home,
   MapPin,
-  PawPrint,
   Sparkles,
 } from 'lucide-react'
 import {
   FOSTER_TAG_OPTIONS,
   createEntityId,
 } from '../data/fosterHomesData'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
+import { BrandLogoIcon } from './OngBrandingPage'
 import { WhatsAppInput } from './WhatsAppInput'
 
 const CAPACITY_QUICK_OPTIONS = ['1', '2', '3', '4']
@@ -21,6 +22,7 @@ export function BecomeFosterHomePage({
   onBack,
   onRegisterFosterHome,
   onOpenFosterHomesList,
+  branding = DEFAULT_BRANDING_CONFIG,
 }) {
   const [volunteerName, setVolunteerName] = useState('')
   const [homeTitle, setHomeTitle] = useState('')
@@ -138,12 +140,16 @@ export function BecomeFosterHomePage({
         {/* Header da tela de Ser Lar Temporário */}
         <header className="flex h-10 items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
-              <PawPrint className="h-5 w-5" aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand text-white shadow-xs">
+              <BrandLogoIcon
+                iconName={branding?.iconName}
+                customLogoUrl={branding?.customLogoUrl}
+                className="h-5 w-5"
+              />
             </span>
             <div>
               <p className="text-sm font-extrabold tracking-tight text-stone-900">
-                VoluntariadPET
+                {branding?.ongName || 'VoluntariadPET'}
               </p>
               <p className="text-[11px] font-medium text-stone-500">
                 Rede de Lares Temporários (LT)
