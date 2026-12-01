@@ -55,9 +55,10 @@ Ao subir o sistema, o banco MySQL já vem populado automaticamente com:
 | **Animais disponíveis na Feira** | `Pipoca` (Baia 01), `Luna` (Baia 01), `Thor` (Baia 02), `Amora` (Baia 02), `Caramelo` (Baia 03) |
 | **Baias com QR Code ativo** | Cercadinho `#01` (`/?baia=01`), Cercadinho `#02` (`/?baia=02`), Cercadinho `#03` (`/?baia=03`) |
 | **Adoções concluídas (Termos SHA-256)** | `Bento` (`TERMO-2026-0194`) e `Nina` (`TERMO-2026-0195`) |
-| **Lares Temporários ativos** | *Lar da Marina Costa* (Centro, 3/5 vagas) e *Casa do Carlos e Ana* (Todos os Santos, 1/3 vagas — Pós-operatório) |
-| **Meses de Prestação de Contas** | `Novembro/2026` (`2026-11`), `Outubro/2026` (`2026-10`) e `Setembro/2026` (`2026-09`) |
-| **Comando de Vínculo do Bot Telegram** | `/vincular VOLUNTARIAD-2026-FIN` |
+| **Lares Temporários ativos** | *Lar da Ana Clara* (Centro, 3/5 vagas) e *Casa do Carlos e Ana* (Todos os Santos, 1/3 vagas — Pós-operatório) |
+| **Meses de Prestação de Contas** | `Novembro/2026` (`2026-11`), `Outubro/2026` (`2026-10`) e `Setembro/2026` (`2026-09`) — novos meses podem ser criados pela UI |
+| **Comando de Vínculo do Bot Telegram** | `/vincular VOLUNTARIAD-2026-FIN` (usuário autorizado inicial: `@coordenacao_pet`) |
+| **Segurança da API Administrativa** | Autenticação via **Bearer Token HMAC-SHA256** (`Authorization: Bearer <token>`) retornado no login + PIN armazenado com hash **SHA-256 com salt** |
 
 ---
 
@@ -173,48 +174,59 @@ Ao subir o sistema, o banco MySQL já vem populado automaticamente com:
      - **DDI:** `+55`
      - **Telefone:** `(38) 99754-6258` (`38997546258`)
      - **PIN:** `4357`
-   - No **Menu da Equipe**, veja o primeiro item de Operações: **"Aprovar novos membros"** com o contador de pendências em destaque.
-   - Clique em **"Aprovar novos membros"** e clique em **"Aceitar como membro"** (ou **"Recusar"**).
-   - Ao aceitar, o novo voluntário é criado na tabela `staff_members` do MySQL e já pode fazer login com o número e o PIN que cadastrou!
-4. Dentro do **Menu da Equipe**, teste cada um dos módulos administrativos:
+   - No **Menu da Equipe**, veja o primeiro item de Operações: **"Equipe e solicitações de acesso"** com o contador de pendências em destaque.
+   - **Aba Solicitações:** clique em **"Aceitar como membro"** (ou **"Recusar"**). Ao aceitar, o novo voluntário é salvo na tabela `staff_members` com PIN protegido por SHA-256 e já pode fazer login.
+   - **Aba Membros ativos (CRUD da Equipe):** liste todos os membros ativos, edite nome/atribuições, redefina o PIN de 4 dígitos ou remova o acesso (com modal de confirmação e proteção contra auto-exclusão ou remoção do último administrador).
+   - **Persistência de Sessão:** recarregue a página (`F5`) enquanto logado na área restrita — a sessão e o token Bearer permanecem ativos no `sessionStorage` até você clicar em **Sair**.
+4. Dentro do **Menu da Equipe**, teste cada um dos módulos administrativos (todas as exclusões exigem confirmação via modal `ConfirmDialog`):
 
 #### 7.1. Alertas Pós-Adoção e SOS
 - Veja o **Alerta SOS** e o **Pet Check-in** que você enviou no *Cenário 5*.
-- Clique em **"Chamar no WhatsApp"** ou em **"Marcar como acolhido"** no alerta SOS (envia `PATCH /api/post-adoption/sos-alerts/{id}/resolve` e atualiza o status no MySQL).
+- Clique em **"Chamar no WhatsApp"**, **"Marcar como acolhido"** (`PATCH /api/post-adoption/sos-alerts/{id}/resolve`) ou **Excluir** registro (`DELETE /api/post-adoption/sos-alerts/{id}` e `DELETE /api/post-adoption/check-ins/{id}`).
 
-#### 7.2. Cadastrar Animal Resgatado
+#### 7.2. Cadastrar Animal Resgatado (CRUD Completo)
 - Clique em **"Cadastrar Animal Resgatado"**.
-- Preencha nome (ex.: `Bolota`), espécie (`Cachorro`), sexo (`Macho`), porte (`Porte médio`), peso (`9,0 kg`), história do resgate, marque os itens de saúde (ex.: *Castrado*, *Vermifugado*) e escolha se já deseja vinculá-lo a um Lar Temporário com vagas.
-- Salve e veja que o `Bolota` já está disponível na base da ONG (`GET /api/animals`).
+- Preencha nome (ex.: `Bolota`), espécie (`Cachorro`), sexo (`Macho`), porte (`Porte médio`), peso (`9,0 kg`), história do resgate e itens de saúde.
+- Teste também **Editar** e **Excluir** qualquer animal cadastrado (a exclusão remove com segurança vínculos em lares temporários, baias da feira e registros relacionados no MySQL).
 
-#### 7.3. Gestão de Lares Temporários
+#### 7.3. Gestão de Lares Temporários (CRUD Completo)
 - Abra **"Lares Temporários"**.
 - Veja o novo lar que você cadastrou no *Cenário 6* (`Lar da Juliana`).
-- Clique em **"Alocar animal neste lar"**, selecione um animal resgatado da base (ex.: `Bolota`) e confirme — a ocupação do lar sobe automaticamente no banco (`POST /api/foster-homes/{id}/allocations`).
+- Teste **Criar**, **Editar**, **Excluir** lar temporário e **Alocar / Desalocar** animais da base (`POST/DELETE /api/foster-homes/{id}/allocations`).
 
-#### 7.4. Gestão da Feira por QR Code, Totem de Impressão e Termos Assinados
+#### 7.4. Gestão da Feira por QR Code, Totem de Impressão e Termos Assinados (CRUD Completo)
 - Abra **"Feira de Adoção (QR Code)"**.
 - **Aba Cercadinhos / Baias:**
-  - Adicione o animal recém-resgatado (`Bolota`) a uma baia existente informando a diferenciação visual (ex.: *"Coleira verde limão"*), ou crie um **Novo Cercadinho** (ex.: Baia `04`).
+  - Teste **Criar**, **Editar** e **Excluir** cercadinhos (`POST/PUT/DELETE /api/fair/pens`), bem como **Adicionar**, **Editar diferenciação** e **Remover** animais de uma baia.
   - Clique em **"Gerar QR Code / Totem da Baia"** para abrir o modal com o QR Code ISO/IEC 18004 real pronto para impressão.
 - **Aba Adotados & Termos (`GET /api/fair/adoptions`):**
   - Veja os animais adotados iniciais (**Bento** e **Nina**) e o animal que você adotou no *Cenário 1* (**Pipoca**).
   - Clique em **"Ver Termo Assinado"** para conferir o protocolo, o hash SHA-256, as respostas de conforto do lar e a assinatura digital salva no MySQL.
 
-#### 7.5. Lançar Despesa / Nota Fiscal Manualmente
-- No Menu da Equipe, clique em **"Lançar Despesa / Nota Fiscal"**.
-- Escolha o mês (`Novembro/2026`), a categoria (`Clínica e Castração`), título, fornecedor, CNPJ, número da NF-e e valor (ex.: `R$ 450,00`).
-- Ao salvar, o saldo do mês de Novembro/2026 é recalculado imediatamente no banco.
+#### 7.5. Lançamentos Financeiros: Novos Meses, Despesas e Entradas (CRUD Completo)
+- No Menu da Equipe, clique em **"Lançar despesa"** (Lançamentos financeiros).
+- **Abrir novo mês contábil:** clique em **`+ Novo mês`**, selecione a competência (ex.: `2026-12`) e o saldo transportado; o novo mês entra imediatamente no topo da Prestação de Contas.
+- **Aba Despesas (Saídas):** lance, **edite** ou **exclua** notas fiscais (`POST/PUT/DELETE /api/finance/transparency/expenses`).
+- **Aba Entradas / Doações:** lance, **edite** ou **exclua** entradas manuais de doações (`POST/PUT/DELETE /api/finance/transparency/incomes`). Todos os saldos e gráficos são recalculados no MySQL automaticamente.
 
-#### 7.6. Bot do Telegram (Automação de Cupons Fiscais via OCR)
+#### 7.6. Apadrinhar Campanhas / Cotas (CRUD Completo)
+- No Menu da Equipe, clique em **"Cotas de apadrinhamento"**.
+- Crie uma nova campanha/cota, **edite** valor ou meta, ou **exclua** uma campanha com confirmação (`POST/PUT/DELETE /api/finance/quotas`).
+
+#### 7.7. Personalização White-Label da ONG (`Personalizar ONG`)
+- No Menu da Equipe, clique em **"Personalizar ONG"**.
+- Altere a **paleta de cores**, **Nome da ONG**, **subtítulo**, **cidade/UF**, **chave Pix** e escolha um ícone ou faça **upload do logo próprio** (que substitui automaticamente também o **favicon** da aba do navegador).
+- Confira que o nome, ícone e **QR Code Pix EMV** são atualizados automaticamente na Home, Ajuda, Prestação de Contas e Cotas.
+
+#### 7.8. Bot do Telegram (Automação de Cupons Fiscais via OCR)
 - No Menu da Equipe, clique em **"Bot Telegram (Cupons)"**.
 - Adicione ou remova voluntários autorizados a enviar fotos de notas fiscais no Telegram.
 - Clique no botão **"Simular recebimento de cupom fiscal via Bot"** (`POST /api/finance/telegram-bot/simulate-ocr`):
-  - O back-end simula a leitura OCR de uma NFC-e enviada no Telegram (`R$ 840,00` — AgroPet Norte) e publica automaticamente na Prestação de Contas de Novembro/2026 com a tag `TELEGRAM_BOT_OCR`.
+  - O back-end simula a leitura OCR de uma NFC-e enviada no Telegram (`R$ 840,00` — AgroPet Norte) e publica automaticamente no mês mais recente da Prestação de Contas com a tag `TELEGRAM_BOT_OCR`.
 
-#### 7.7. Restaurar Dados Iniciais de Demonstração (Reset Completo do MySQL)
+#### 7.9. Restaurar Dados Iniciais de Demonstração (Reset Completo do MySQL)
 - No rodapé do **Menu da Equipe**, clique em **"Restaurar dados iniciais de demonstração"** e confirme.
-- O front-end limpa o cache local e aciona `POST /api/staff/reset-demo`, fazendo o back-end limpar todas as tabelas e rodar o `DataSeeder` novamente para restaurar o banco ao estado original.
+- O front-end aciona `POST /api/staff/reset-demo` autenticado com o Bearer Token, fazendo o back-end limpar todas as tabelas e rodar o `DataSeeder` novamente.
 
 ---
 
@@ -246,7 +258,7 @@ Invoke-RestMethod -Uri "http://localhost:8080/api/finance/telegram-bot/webhook" 
 ```powershell
 $receiptPayload = @{
   message = @{
-    from = @{ username = "marinacosta_pet"; first_name = "Marina Costa" }
+    from = @{ username = "coordenacao_pet"; first_name = "Coordenação VoluntariadPET" }
     chat = @{ id = "549182301" }
     caption = "Compra emergencial medicamentos e vermifugos R$ 315,50"
   }
@@ -255,9 +267,16 @@ $receiptPayload = @{
 Invoke-RestMethod -Uri "http://localhost:8080/api/finance/telegram-bot/webhook" -Method Post -ContentType "application/json" -Body $receiptPayload | ConvertTo-Json
 ```
 
-### 4.3. Resetar o Banco de Dados MySQL via API
+### 4.3. Autenticar como Equipe (Obter Bearer Token) e Resetar o MySQL via API
 ```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/api/staff/reset-demo" -Method Post | ConvertTo-Json
+$login = Invoke-RestMethod -Uri "http://localhost:8080/api/staff/login" -Method Post -ContentType "application/json" -Body '{"ddi":"+55","phone":"38997546258","pin":"4357"}'
+$headers = @{ Authorization = "Bearer $($login.token)" }
+
+# Listar membros ativos (rota protegida: retorna 401 sem o header Authorization)
+Invoke-RestMethod -Uri "http://localhost:8080/api/staff/members" -Method Get -Headers $headers | ConvertTo-Json
+
+# Resetar o banco de dados de demonstração
+Invoke-RestMethod -Uri "http://localhost:8080/api/staff/reset-demo" -Method Post -Headers $headers | ConvertTo-Json
 ```
 
 ---
