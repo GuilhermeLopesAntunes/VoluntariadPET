@@ -7,6 +7,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -53,6 +54,7 @@ public class PetCheckIn {
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "pet_check_in_highlights", joinColumns = @JoinColumn(name = "check_in_id"))
+    @OrderColumn(name = "item_order")
     @Column(name = "highlight")
     @Builder.Default
     private List<String> highlights = new ArrayList<>();
