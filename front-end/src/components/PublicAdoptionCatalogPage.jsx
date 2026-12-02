@@ -24,6 +24,7 @@ import {
   formatCpf,
 } from '../data/fairQrData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
+import { isValidCpf } from '../utils/formatters'
 import { FingerSignaturePad } from './FingerSignaturePad'
 import { WhatsAppInput } from './WhatsAppInput'
 
@@ -188,8 +189,8 @@ export function PublicAdoptionCatalogPage({
       return
     }
 
-    if (cpfDigits.length !== 11) {
-      setFormError('Informe um CPF válido com 11 números.')
+    if (!isValidCpf(cpfDigits)) {
+      setFormError('Informe um CPF válido (verifique os dígitos informados).')
       return
     }
 
@@ -218,7 +219,7 @@ export function PublicAdoptionCatalogPage({
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  function handleConfirmAdoption(event) {
+  async function handleConfirmAdoption(event) {
     event.preventDefault()
     if (!selectedAnimal) return
 
@@ -251,14 +252,21 @@ export function PublicAdoptionCatalogPage({
       },
     }
 
-    const protocol = onAdoptAnimal?.(selectedAnimal, adopterPayload)
+    try {
+      const protocol = await onAdoptAnimal?.(selectedAnimal, adopterPayload)
 
-    setCompletedResult({
-      protocol: protocol || 'TERMO-2026-0199',
-      sha256: liveSha256Hash,
-    })
-    setAdoptView('success')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+      setCompletedResult({
+        protocol: protocol || `TERMO-${new Date().getFullYear()}-0001`,
+        sha256: liveSha256Hash,
+      })
+      setAdoptView('success')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      setFormError(
+        err?.message ||
+          'Não foi possível confirmar a adoção. Verifique os dados e tente novamente.',
+      )
+    }
   }
 
   const normalizedQuery = searchQuery.trim().toLowerCase()

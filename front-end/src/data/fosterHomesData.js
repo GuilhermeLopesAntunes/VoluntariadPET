@@ -49,7 +49,7 @@ export const INITIAL_ANIMAL_FORM = {
   size: 'Porte médio',
   weight: '',
   story: '',
-  healthChecklist: ['vermifugado'],
+  healthChecklist: ['Vermifugado(a)'],
 }
 
 export const SUPPLY_SUGGESTIONS = [
@@ -131,89 +131,6 @@ export const INITIAL_RESCUED_ANIMALS = [
     story:
       'Gatinha jovem resgatada de telhado. Muito mansa, ronrona no colo e convive bem com outros felinos.',
     healthChecklist: ['Castrado(a)', 'FIV/FeLV negativo', 'Vermifugado(a)'],
-  },
-]
-
-export const FOSTER_HOMES = [
-  {
-    id: 'lar-marina',
-    name: 'Lar da Marina Costa',
-    neighborhood: 'Centro',
-    occupied: 3,
-    capacity: 5,
-    isSpecial: false,
-    tags: [
-      { label: 'Cachorros', special: false },
-      { label: 'Porte médio', special: false },
-      { label: 'Dóceis', special: false },
-    ],
-    phoneDisplay: '(38) 99912-3456',
-    whatsappNumber: '5538999123456',
-    allocatedAnimals: [],
-  },
-  {
-    id: 'lar-carlos-ana',
-    name: 'Casa do Carlos e Ana',
-    neighborhood: 'Todos os Santos',
-    occupied: 1,
-    capacity: 3,
-    isSpecial: true,
-    tags: [
-      { label: 'Pós-operatório', special: true },
-      { label: 'Gatos', special: false },
-      { label: 'Filhotes', special: false },
-    ],
-    phoneDisplay: '(38) 99845-2109',
-    whatsappNumber: '5538998452109',
-    allocatedAnimals: [],
-  },
-  {
-    id: 'lar-fernanda',
-    name: 'Lar da Fernanda Lima',
-    neighborhood: 'Ibituruna',
-    occupied: 4,
-    capacity: 4,
-    isSpecial: false,
-    tags: [
-      { label: 'Cachorros', special: false },
-      { label: 'Porte pequeno', special: false },
-      { label: 'Idosos', special: false },
-    ],
-    phoneDisplay: '(38) 99123-7890',
-    whatsappNumber: '5538991237890',
-    allocatedAnimals: [],
-  },
-  {
-    id: 'lar-rafael',
-    name: 'Quintal do Rafael Souza',
-    neighborhood: 'Melo',
-    occupied: 2,
-    capacity: 4,
-    isSpecial: true,
-    tags: [
-      { label: 'Cuidados especiais', special: true },
-      { label: 'FIV/FeLV', special: true },
-      { label: 'Gatos', special: false },
-    ],
-    phoneDisplay: '(38) 99765-4321',
-    whatsappNumber: '5538997654321',
-    allocatedAnimals: [],
-  },
-  {
-    id: 'lar-juliana',
-    name: 'Lar da Juliana Rocha',
-    neighborhood: 'Major Prates',
-    occupied: 0,
-    capacity: 2,
-    isSpecial: false,
-    tags: [
-      { label: 'Cachorros', special: false },
-      { label: 'Porte médio', special: false },
-      { label: 'Porte grande', special: false },
-    ],
-    phoneDisplay: '(38) 99601-8844',
-    whatsappNumber: '5538996018844',
-    allocatedAnimals: [],
   },
 ]
 

@@ -4,18 +4,24 @@ import {
   ArrowLeft,
   KeyRound,
   MessageCircle,
-  PawPrint,
   UserPlus,
   X,
 } from 'lucide-react'
-import { DEFAULT_DDI, ONG_NAME } from '../data/staffLoginData'
+import { DEFAULT_DDI } from '../data/staffLoginData'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
+import { api } from '../services/api'
+import { BrandLogoIcon } from './BrandLogoIcon'
 import { HelpActionItem } from './HelpActionItem'
 import { PinInput } from './PinInput'
 import { WhatsAppInput } from './WhatsAppInput'
 
 const EMPTY_PIN = ['', '', '', '']
 
-export function StaffLoginPage({ onBack, onLoginSuccess }) {
+export function StaffLoginPage({
+  onBack,
+  onLoginSuccess,
+  branding = DEFAULT_BRANDING_CONFIG,
+}) {
   const [ddi, setDdi] = useState(DEFAULT_DDI)
   const [phone, setPhone] = useState('')
   const [pin, setPin] = useState(EMPTY_PIN)
@@ -25,6 +31,8 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
   const [activeDialog, setActiveDialog] = useState(null)
   const [dialogDdi, setDialogDdi] = useState(DEFAULT_DDI)
   const [dialogPhone, setDialogPhone] = useState('')
+  const [dialogName, setDialogName] = useState('')
+  const [dialogRole, setDialogRole] = useState('Voluntário(a) · Equipe')
   const [newPin, setNewPin] = useState(EMPTY_PIN)
   const [confirmPin, setConfirmPin] = useState(EMPTY_PIN)
   const [dialogError, setDialogError] = useState('')
@@ -35,7 +43,7 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
     return selectedDdi === '+55' ? digits.length >= 10 : digits.length >= 8
   }
 
-  function handleLoginSubmit(event) {
+  async function handleLoginSubmit(event) {
     event.preventDefault()
     const pinCode = pin.join('')
 
@@ -53,12 +61,31 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
 
     setErrorMessage('')
     setSubmitted(true)
-    onLoginSuccess?.({ whatsapp: `${ddi} ${phone}` })
+    try {
+      const resp = await api.loginStaff({ ddi, phone, pin: pinCode })
+      onLoginSuccess?.({
+        staffId: resp.staffId,
+        name: resp.name,
+        roles: resp.roles,
+        systemRole: resp.systemRole || 'VOLUNTEER',
+        photo: resp.photoUrl,
+        whatsapp: `${ddi} ${phone}`,
+        token: resp.token,
+      })
+    } catch (err) {
+      setSubmitted(false)
+      setErrorMessage(
+        err?.message ||
+          'WhatsApp não autorizado ou PIN incorreto. Caso seja novo na equipe, solicite seu acesso abaixo.',
+      )
+    }
   }
 
   function openAuxiliaryDialog(type) {
     setDialogDdi(ddi)
     setDialogPhone(phone)
+    setDialogName('')
+    setDialogRole('Voluntário(a) · Equipe')
     setNewPin(EMPTY_PIN)
     setConfirmPin(EMPTY_PIN)
     setDialogError('')
@@ -72,21 +99,37 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
     setDialogSuccess(false)
   }
 
-  function handleForgotSubmit(event) {
+  async function handleForgotSubmit(event) {
     event.preventDefault()
     if (!isValidPhone(dialogPhone, dialogDdi)) {
       setDialogError('Informe um número de WhatsApp válido para receber o PIN.')
       return
     }
 
-    setDialogError('')
-    setDialogSuccess(true)
+    try {
+      await api.createAccessRequest({
+        ddi: dialogDdi,
+        phone: dialogPhone,
+        requestType: 'RECUPERACAO_PIN',
+      })
+      setDialogError('')
+      setDialogSuccess(true)
+    } catch (err) {
+      setDialogError(
+        err?.message ||
+          'Não foi possível enviar a solicitação. Verifique a conexão e tente novamente.',
+      )
+    }
   }
 
-  function handleFirstAccessSubmit(event) {
+  async function handleFirstAccessSubmit(event) {
     event.preventDefault()
+    if (!dialogName.trim()) {
+      setDialogError('Informe seu nome completo para identificação pela coordenação.')
+      return
+    }
     if (!isValidPhone(dialogPhone, dialogDdi)) {
-      setDialogError('Informe o WhatsApp cadastrado pela coordenação da ONG.')
+      setDialogError('Informe um WhatsApp válido com DDD.')
       return
     }
 
@@ -103,8 +146,20 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
       return
     }
 
-    setDialogError('')
-    setDialogSuccess(true)
+    try {
+      await api.createAccessRequest({
+        ddi: dialogDdi,
+        phone: dialogPhone,
+        name: dialogName.trim(),
+        roles: dialogRole.trim() || 'Voluntário(a) · Equipe',
+        requestType: 'PRIMEIRO_ACESSO',
+        newPin: pinCode,
+      })
+      setDialogError('')
+      setDialogSuccess(true)
+    } catch (err) {
+      setDialogError(err?.message || 'Não foi possível enviar a solicitação. Tente novamente.')
+    }
   }
 
   return (
@@ -126,8 +181,12 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
             aria-labelledby="staff-login-title"
             className="flex flex-col items-center text-center"
           >
-            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white shadow-sm">
-              <PawPrint className="h-7 w-7" aria-hidden="true" />
+            <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-brand text-white shadow-sm">
+              <BrandLogoIcon
+                iconName={branding?.iconName}
+                customLogoUrl={branding?.customLogoUrl}
+                className="h-7 w-7"
+              />
             </span>
 
             <h1
@@ -138,7 +197,9 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
             </h1>
 
             <p className="mt-2 max-w-xs text-[0.95rem] leading-relaxed text-stone-600">
-              <span className="font-semibold text-stone-800">{ONG_NAME}</span>
+              <span className="font-semibold text-stone-800">
+                {branding?.ongName || 'VoluntariadPET'}
+              </span>
               {' · '}Entre com seu WhatsApp e um PIN de 4 números
             </p>
           </section>
@@ -188,11 +249,11 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
                   role="status"
                   className="rounded-xl border border-brand-border bg-brand-soft p-3.5 text-sm text-brand"
                 >
-                  Dados validados para{' '}
+                  Acesso autenticado para{' '}
                   <span className="font-semibold tabular-nums">
                     {ddi} {phone}
                   </span>
-                  . O acesso da equipe será conectado ao back-end em breve.
+                  . Abrindo o painel da equipe...
                 </div>
               )}
 
@@ -271,11 +332,11 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
                       role="status"
                       className="rounded-xl border border-brand-border bg-brand-soft p-4 text-sm text-brand"
                     >
-                      Solicitação registrada para{' '}
+                      Solicitação de recuperação de PIN registrada para{' '}
                       <span className="font-semibold tabular-nums">
                         {dialogDdi} {dialogPhone}
                       </span>
-                      . O envio automático via WhatsApp será conectado ao back-end em breve.
+                      . A coordenação da ONG já pode redefinir seu PIN no painel de membros.
                     </div>
                     <div className="flex justify-end">
                       <Dialog.Close asChild>
@@ -360,11 +421,12 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
                       role="status"
                       className="rounded-xl border border-brand-border bg-brand-soft p-4 text-sm text-brand"
                     >
-                      PIN criado para{' '}
+                      Solicitação enviada para{' '}
+                      <span className="font-semibold">{dialogName}</span> (
                       <span className="font-semibold tabular-nums">
                         {dialogDdi} {dialogPhone}
                       </span>
-                      . A ativação do primeiro acesso será conectada ao back-end em breve.
+                      ). Assim que um administrador aprovar no painel da equipe, seu PIN já estará liberado para login.
                     </div>
                     <div className="flex justify-end">
                       <Dialog.Close asChild>
@@ -383,6 +445,43 @@ export function StaffLoginPage({ onBack, onLoginSuccess }) {
                     className="mt-4 space-y-3.5"
                     noValidate
                   >
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="first-access-name"
+                        className="block text-xs font-semibold text-stone-700"
+                      >
+                        Seu nome completo
+                      </label>
+                      <input
+                        id="first-access-name"
+                        type="text"
+                        value={dialogName}
+                        onChange={(e) => {
+                          setDialogName(e.target.value)
+                          setDialogError('')
+                        }}
+                        placeholder="Ex.: Carlos Eduardo"
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="first-access-role"
+                        className="block text-xs font-semibold text-stone-700"
+                      >
+                        Atribuição na ONG
+                      </label>
+                      <input
+                        id="first-access-role"
+                        type="text"
+                        value={dialogRole}
+                        onChange={(e) => setDialogRole(e.target.value)}
+                        placeholder="Ex.: Voluntário · Feira de Adoção"
+                        className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand focus:outline-none"
+                      />
+                    </div>
+
                     <WhatsAppInput
                       id="first-access-whatsapp"
                       ddi={dialogDdi}

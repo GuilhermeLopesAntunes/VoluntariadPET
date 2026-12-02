@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Camera, Check, ShieldCheck } from 'lucide-react'
 import {
   ANIMAL_HEALTH_CHECKLIST_OPTIONS,
@@ -5,30 +6,44 @@ import {
   ANIMAL_SIZE_OPTIONS,
   ANIMAL_SPECIES_OPTIONS,
 } from '../data/fosterHomesData'
+import { compressImageFile } from '../utils/imageCompressor'
 
 export function CreateAnimalForm({
   value,
   onChange,
   idPrefix = 'create-animal',
 }) {
+  const latestValueRef = useRef(value)
+  const [photoError, setPhotoError] = useState('')
+
+  useEffect(() => {
+    latestValueRef.current = value
+  }, [value])
+
   function updateField(field, nextFieldValue) {
     onChange({
-      ...value,
+      ...latestValueRef.current,
       [field]: nextFieldValue,
     })
   }
 
-  function handlePhotoChange(event) {
+  async function handlePhotoChange(event) {
     const file = event.target.files?.[0]
+    event.target.value = ''
     if (!file) return
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        updateField('photo', reader.result)
+    setPhotoError('')
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 1200,
+        maxBytes: 200 * 1024,
+      })
+      if (compressed) {
+        updateField('photo', compressed)
       }
+    } catch (err) {
+      setPhotoError(err?.message || 'Não foi possível carregar a foto.')
     }
-    reader.readAsDataURL(file)
   }
 
   function toggleHealthItem(itemLabel) {
@@ -80,10 +95,15 @@ export function CreateAnimalForm({
             <input
               id={`${idPrefix}-photo`}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               onChange={handlePhotoChange}
               className="sr-only"
             />
+            {photoError && (
+              <p role="alert" className="text-[11px] font-medium text-red-700">
+                {photoError}
+              </p>
+            )}
             {value.photo ? (
               <button
                 type="button"

@@ -10,8 +10,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
+import QRCode from 'qrcode'
 import { SHELTER_DISPLAY_NAME } from '../data/fairQrData'
-import { buildRealQrCodeMatrix } from '../data/transparencyData'
+import { sanitizeHexColor } from '../theme'
+import { QrCodeSvg } from './QrCodeSvg'
 
 function getPenScannableUrl(pen) {
   if (!pen) return ''
@@ -23,34 +25,12 @@ function getPenScannableUrl(pen) {
 }
 
 function QrMatrixSvg({ url, className = 'h-full w-full' }) {
-  const matrix = buildRealQrCodeMatrix(url)
-  const moduleCount = matrix.length
-  const quietZone = 3
-  const viewBoxSize = moduleCount + quietZone * 2
-
   return (
-    <svg
-      viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
-      shapeRendering="crispEdges"
+    <QrCodeSvg
+      payload={url}
       className={className}
-      aria-hidden="true"
-    >
-      <rect width={viewBoxSize} height={viewBoxSize} fill="#ffffff" />
-      {matrix.map((row, rIdx) =>
-        row.map((cell, cIdx) =>
-          cell ? (
-            <rect
-              key={`${rIdx}-${cIdx}`}
-              x={cIdx + quietZone}
-              y={rIdx + quietZone}
-              width={1}
-              height={1}
-              fill="#1c1917"
-            />
-          ) : null,
-        ),
-      )}
-    </svg>
+      ariaLabel="QR Code do cercadinho da feira"
+    />
   )
 }
 
@@ -63,15 +43,16 @@ function escapeHtml(raw) {
 }
 
 function buildQrSvgMarkup(url) {
-  const matrix = buildRealQrCodeMatrix(url)
-  const moduleCount = matrix.length
+  const qr = QRCode.create(String(url || ''), { errorCorrectionLevel: 'M' })
+  const moduleCount = qr.modules.size
+  const data = qr.modules.data
   const quietZone = 3
   const viewBoxSize = moduleCount + quietZone * 2
   const rects = []
 
   for (let r = 0; r < moduleCount; r += 1) {
     for (let c = 0; c < moduleCount; c += 1) {
-      if (matrix[r][c]) {
+      if (data[r * moduleCount + c]) {
         rects.push(
           `<rect x="${c + quietZone}" y="${r + quietZone}" width="1" height="1" fill="#1c1917" />`,
         )
@@ -84,10 +65,10 @@ function buildQrSvgMarkup(url) {
 
 function printSquareTotemPdf(pen) {
   const scannableUrl = getPenScannableUrl(pen)
-  const brandColor =
-    getComputedStyle(document.documentElement)
-      .getPropertyValue('--brand-color')
-      .trim() || '#047857'
+  const rawBrandColor = getComputedStyle(document.documentElement)
+    .getPropertyValue('--brand-color')
+    .trim()
+  const brandColor = sanitizeHexColor(rawBrandColor)
 
   const penHeading = pen.name
     ? `Cercadinho #${pen.number} · ${pen.name}`

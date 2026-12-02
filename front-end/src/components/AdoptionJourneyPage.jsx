@@ -30,20 +30,19 @@ import {
   PRE_RETURN_CRISIS_GUIDES,
   buildPreReturnSosWhatsAppUrl,
 } from '../data/adoptionJourneyData'
+import { compressImageFile } from '../utils/imageCompressor'
 
 export function AdoptionJourneyPage({
   onBack,
   initialPetName = '',
   onSubmitPetCheckIn,
   onTriggerRealSos,
+  branding,
 }) {
   const [activePhaseId, setActivePhaseId] = useState(
     ADOPTION_JOURNEY_PHASES[0].id,
   )
-  const [completedTasks, setCompletedTasks] = useState({
-    'd1-1': true,
-    'd1-3': true,
-  })
+  const [completedTasks, setCompletedTasks] = useState({})
 
   // Modal: Dúvidas Frequentes (FAQ)
   const [faqOpen, setFaqOpen] = useState(false)
@@ -152,17 +151,25 @@ export function AdoptionJourneyPage({
     setCheckInOpen(true)
   }
 
-  function handleCheckInPhotoChange(event) {
+  async function handleCheckInPhotoChange(event) {
     const file = event.target.files?.[0]
+    event.target.value = ''
     if (!file) return
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCheckInPhoto(reader.result)
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 1200,
+        maxBytes: 200 * 1024,
+      })
+      if (compressed) {
+        setCheckInPhoto(compressed)
+        setCheckInError('')
       }
+    } catch (err) {
+      setCheckInError(
+        err?.message || 'Não foi possível processar a foto do check-in.',
+      )
     }
-    reader.readAsDataURL(file)
   }
 
   function toggleCheckInHighlight(item) {
@@ -236,7 +243,7 @@ export function AdoptionJourneyPage({
             </span>
             <div>
               <p className="text-sm font-extrabold tracking-tight text-stone-900">
-                VoluntariadPET
+                {branding?.ongName || 'VoluntariadPET'}
               </p>
               <p className="text-[11px] font-medium text-stone-500">
                 Guia e acolhimento pós-adoção

@@ -10,17 +10,17 @@ import {
   Copy,
   FileCheck,
   Heart,
-  PawPrint,
   Receipt,
   ShieldCheck,
   X,
 } from 'lucide-react'
 import {
-  MONTHLY_TRANSPARENCY_REPORTS,
-  ONG_PIX_BENEFICIARY,
-  ONG_PIX_CNPJ,
+  buildBrandingPixInfo,
   formatBrlCurrency,
 } from '../data/transparencyData'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
+import { BrandLogoIcon } from './BrandLogoIcon'
+import { getPixKeyLabel } from '../utils/formatters'
 
 const EXPENSE_FILTERS = [
   { id: 'todos', label: ' Todas as despesas' },
@@ -29,21 +29,44 @@ const EXPENSE_FILTERS = [
   { id: 'veterinario', label: 'Clínica e castração' },
 ]
 
+const EMPTY_REPORT = {
+  id: '2026-11',
+  shortLabel: 'Nov/2026',
+  monthLabel: 'Carregando prestação de contas...',
+  updatedAt: 'Sincronizando com o banco de dados MySQL',
+  auditStatus: 'Auditado',
+  summary: {
+    previousBalance: 0,
+    totalIncome: 0,
+    totalExpenses: 0,
+    currentBalance: 0,
+    donorsCount: 0,
+    animalsHelpedCount: 0,
+    bankFeesTotal: 0,
+  },
+  allocationBreakdown: [],
+  expenses: [],
+  recentIncomes: [],
+}
+
 export function MonthlyAccountabilityPage({
   onBack,
-  reports = MONTHLY_TRANSPARENCY_REPORTS,
+  reports = [],
+  branding = DEFAULT_BRANDING_CONFIG,
 }) {
   const [selectedMonthId, setSelectedMonthId] = useState(
-    reports[0]?.id ?? MONTHLY_TRANSPARENCY_REPORTS[0].id,
+    reports[0]?.id ?? '2026-11',
   )
   const [activeCategory, setActiveCategory] = useState('todos')
   const [selectedReceipt, setSelectedReceipt] = useState(null)
   const [copiedPix, setCopiedPix] = useState(false)
 
+  const pixInfo = buildBrandingPixInfo(branding)
+
   const report =
     reports.find((item) => item.id === selectedMonthId) ??
     reports[0] ??
-    MONTHLY_TRANSPARENCY_REPORTS[0]
+    EMPTY_REPORT
 
   const filteredExpenses =
     activeCategory === 'todos'
@@ -52,7 +75,7 @@ export function MonthlyAccountabilityPage({
 
   async function handleCopyPixCnpj() {
     try {
-      await navigator.clipboard.writeText(ONG_PIX_CNPJ)
+      await navigator.clipboard.writeText(pixInfo.pixKeyDisplay)
       setCopiedPix(true)
       setTimeout(() => setCopiedPix(false), 2000)
     } catch {
@@ -66,12 +89,16 @@ export function MonthlyAccountabilityPage({
         {/* Topo com identidade da ONG e botão Voltar */}
         <header className="flex h-10 items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
-              <PawPrint className="h-5 w-5" aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand text-white shadow-xs">
+              <BrandLogoIcon
+                iconName={branding?.iconName}
+                customLogoUrl={branding?.customLogoUrl}
+                className="h-5 w-5"
+              />
             </span>
             <div>
               <p className="text-sm font-extrabold tracking-tight text-stone-900">
-                VoluntariadPET
+                {branding?.ongName || 'VoluntariadPET'}
               </p>
               <p className="text-[11px] font-medium text-stone-500">
                 Transparência pública auditável
@@ -447,7 +474,7 @@ export function MonthlyAccountabilityPage({
                   Conta oficial da ONG para conferência
                 </h2>
                 <p className="text-xs text-stone-500">
-                  Titular: {ONG_PIX_BENEFICIARY}
+                  Titular: {pixInfo.beneficiaryDisplay}
                 </p>
               </div>
             </div>
@@ -455,10 +482,10 @@ export function MonthlyAccountabilityPage({
             <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5">
               <div>
                 <span className="block text-[11px] font-medium text-stone-500">
-                  Chave Pix Oficial (CNPJ)
+                  Chave Pix Oficial
                 </span>
                 <span className="font-mono text-sm font-semibold text-stone-900">
-                  {ONG_PIX_CNPJ}
+                  {pixInfo.pixKeyDisplay}
                 </span>
               </div>
               <button
@@ -474,7 +501,7 @@ export function MonthlyAccountabilityPage({
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Copiar CNPJ</span>
+                    <span>Copiar {getPixKeyLabel(pixInfo.pixKeyDisplay)}</span>
                   </>
                 )}
               </button>
@@ -492,7 +519,7 @@ export function MonthlyAccountabilityPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
             {selectedReceipt && (
               <>
                 <div className="flex items-start justify-between gap-4">

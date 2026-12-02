@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   Bot,
@@ -15,46 +15,24 @@ import {
   Trash2,
 } from 'lucide-react'
 import { formatBrlCurrency } from '../data/transparencyData'
-
-const INITIAL_AUTHORIZED_SENDERS = [
-  {
-    id: 'tg-user-1',
-    name: 'Marina Costa (Coordenação Financeira)',
-    telegramUser: '@marinacosta_pet',
-    chatId: '549182301',
-    role: 'Aprovadora e lançadora',
-  },
-  {
-    id: 'tg-user-2',
-    name: 'Dr. Rafael Mendes (Veterinário)',
-    telegramUser: '@dr_rafaelvet',
-    chatId: '618294012',
-    role: 'Envio de notas clínicas',
-  },
-]
+import { api } from '../services/api'
 
 export function TelegramBotConfigPage({
   onBack,
   onSimulateBotExpense,
   onOpenAccountability,
 }) {
-  const [botUsername, setBotUsername] = useState('@VoluntariadPET_ContasBot')
-  const [botToken, setBotToken] = useState(
-    '7491028412:AAH9kP3mVx8Lq2wZr7Tn5B1cXy9Qp4LmN0K',
-  )
+  const [botUsername, setBotUsername] = useState('')
+  const [botToken, setBotToken] = useState('')
   const [showToken, setShowToken] = useState(false)
-  const [groupChatId, setGroupChatId] = useState('-1002194857102')
-  const [webhookUrl, setWebhookUrl] = useState(
-    'https://api.voluntariadpet.org.br/webhooks/telegram-nfce',
-  )
+  const [groupChatId, setGroupChatId] = useState('')
+  const [webhookUrl, setWebhookUrl] = useState('')
   const [autoOcrEnabled, setAutoOcrEnabled] = useState(true)
   const [autoPublishTransparency, setAutoPublishTransparency] = useState(true)
   const [requireCnpjMatch, setRequireCnpjMatch] = useState(true)
   const [defaultCategoryKey, setDefaultCategoryKey] = useState('racao')
 
-  const [authorizedUsers, setAuthorizedUsers] = useState(
-    INITIAL_AUTHORIZED_SENDERS,
-  )
+  const [authorizedUsers, setAuthorizedUsers] = useState([])
   const [newUserName, setNewUserName] = useState('')
   const [newTelegramHandle, setNewTelegramHandle] = useState('')
 
@@ -66,6 +44,34 @@ export function TelegramBotConfigPage({
   const [simulatedReceiptSent, setSimulatedReceiptSent] = useState(false)
 
   const pairingCommand = `/vincular VOLUNTARIAD-2026-FIN`
+
+  useEffect(() => {
+    api
+      .getTelegramBotConfig()
+      .then((cfg) => {
+        if (!cfg) return
+        if (cfg.botUsername) setBotUsername(cfg.botUsername)
+        if (cfg.botToken) setBotToken(cfg.botToken)
+        if (cfg.groupChatId) setGroupChatId(cfg.groupChatId)
+        if (cfg.webhookUrl) setWebhookUrl(cfg.webhookUrl)
+        if (typeof cfg.autoOcrEnabled === 'boolean') {
+          setAutoOcrEnabled(cfg.autoOcrEnabled)
+        }
+        if (typeof cfg.autoPublishTransparency === 'boolean') {
+          setAutoPublishTransparency(cfg.autoPublishTransparency)
+        }
+        if (typeof cfg.requireSefazKeyValidation === 'boolean') {
+          setRequireCnpjMatch(cfg.requireSefazKeyValidation)
+        }
+        if (cfg.defaultCategoryKey) {
+          setDefaultCategoryKey(cfg.defaultCategoryKey)
+        }
+        if (Array.isArray(cfg.authorizedUsers)) {
+          setAuthorizedUsers(cfg.authorizedUsers)
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   async function handleCopyCommand() {
     try {
@@ -81,6 +87,20 @@ export function TelegramBotConfigPage({
     event.preventDefault()
     setSavedBanner(true)
     setTimeout(() => setSavedBanner(false), 3500)
+
+    api
+      .updateTelegramBotConfig({
+        botUsername,
+        botToken,
+        groupChatId,
+        webhookUrl,
+        autoOcrEnabled,
+        autoPublishTransparency,
+        requireSefazKeyValidation: requireCnpjMatch,
+        defaultCategoryKey,
+        pairingCommandCode: pairingCommand,
+      })
+      .catch(() => {})
   }
 
   function handleTestWebhook() {
@@ -99,28 +119,43 @@ export function TelegramBotConfigPage({
       ? cleanHandle
       : `@${cleanHandle}`
 
-    setAuthorizedUsers((prev) => [
-      ...prev,
-      {
-        id: `tg-user-${Date.now()}`,
-        name: cleanName,
-        telegramUser: formattedHandle,
-        chatId: String(Math.floor(400000000 + Math.random() * 500000000)),
-        role: 'Envio de cupons via bot',
-      },
-    ])
+    const optimisticUser = {
+      id: `tg-user-${Date.now()}`,
+      name: cleanName,
+      telegramUser: formattedHandle,
+      chatId: String(Math.floor(400000000 + Math.random() * 500000000)),
+      role: 'Envio de cupons via bot',
+    }
+
+    setAuthorizedUsers((prev) => [...prev, optimisticUser])
     setNewUserName('')
     setNewTelegramHandle('')
+
+    api
+      .addTelegramSender({
+        name: cleanName,
+        telegramUser: formattedHandle,
+      })
+      .then((cfg) => {
+        if (Array.isArray(cfg?.authorizedUsers)) {
+          setAuthorizedUsers(cfg.authorizedUsers)
+        }
+      })
+      .catch(() => {})
   }
 
   function handleRemoveAuthorizedUser(id) {
     setAuthorizedUsers((prev) => prev.filter((item) => item.id !== id))
+    api.removeTelegramSender(id).catch(() => {})
   }
 
   function handleSimulateTelegramReceipt() {
+    const todayFormatted = new Date().toLocaleDateString('pt-BR')
+    const activeSender =
+      authorizedUsers[0]?.telegramUser || '@coordenacao_pet'
     const simulatedExpense = {
       id: `exp-tg-${Date.now()}`,
-      date: '25/11/2026',
+      date: todayFormatted,
       category:
         defaultCategoryKey === 'medicamentos'
           ? 'Medicamentos e Vacinas'
@@ -133,17 +168,16 @@ export function TelegramBotConfigPage({
       supplier: 'AgroPet Norte Distribuidora LTDA',
       supplierCnpj: '24.819.302/0001-44',
       invoiceCode: `NFC-e #TG-${Math.floor(10000 + Math.random() * 89999)}`,
-      destination:
-        'Extraído automaticamente via OCR do Bot do Telegram (@marinacosta_pet)',
+      destination: `Extraído automaticamente via OCR do Bot do Telegram (${activeSender})`,
       amount: 840.0,
-      verifiedBy: `${botUsername} · OCR Automático`,
+      verifiedBy: `${botUsername || '@VoluntariadPET_ContasBot'} · OCR Automático`,
       receiptItems: [
         '6x Ração Super Premium 15kg — R$ 750,00',
         '30x Sachês úmidos recuperação — R$ 90,00',
       ],
     }
 
-    onSimulateBotExpense?.('2026-11', simulatedExpense)
+    onSimulateBotExpense?.('', simulatedExpense, true)
     setSimulatedReceiptSent(true)
   }
 

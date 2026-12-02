@@ -22,6 +22,7 @@ import {
   formatCpf,
 } from '../data/fairQrData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
+import { isValidCpf } from '../utils/formatters'
 import { FingerSignaturePad } from './FingerSignaturePad'
 import { WhatsAppInput } from './WhatsAppInput'
 
@@ -161,8 +162,8 @@ export function FairPenScannedPage({
       return
     }
 
-    if (cpfDigits.length !== 11) {
-      setFormError('Informe um CPF válido com 11 números.')
+    if (!isValidCpf(cpfDigits)) {
+      setFormError('Informe um CPF válido (verifique os dígitos informados).')
       return
     }
 
@@ -191,7 +192,7 @@ export function FairPenScannedPage({
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  function handleConfirmAdoption(event) {
+  async function handleConfirmAdoption(event) {
     event.preventDefault()
     if (!selectedAnimal) return
 
@@ -209,27 +210,34 @@ export function FairPenScannedPage({
       return
     }
 
-    const protocol = onAdoptAnimal?.(pen, selectedAnimal, {
-      adopterName: adopterName.trim(),
-      adopterCpf: adopterCpf.trim(),
-      adopterPhone: formattedWhatsappDisplay.trim(),
-      adopterAddress: adopterAddress.trim(),
-      signatureDataUrl,
-      verificationHash: liveSha256Hash,
-      comfortAnswers: {
-        housingType,
-        escapeSafety,
-        otherAnimals,
-        environment: petEnvironment,
-      },
-    })
+    try {
+      const protocol = await onAdoptAnimal?.(pen, selectedAnimal, {
+        adopterName: adopterName.trim(),
+        adopterCpf: adopterCpf.trim(),
+        adopterPhone: formattedWhatsappDisplay.trim(),
+        adopterAddress: adopterAddress.trim(),
+        signatureDataUrl,
+        verificationHash: liveSha256Hash,
+        comfortAnswers: {
+          housingType,
+          escapeSafety,
+          otherAnimals,
+          environment: petEnvironment,
+        },
+      })
 
-    setCompletedResult({
-      protocol: protocol || 'TERMO-2026-0199',
-      sha256: liveSha256Hash,
-    })
-    setAdoptView('success')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+      setCompletedResult({
+        protocol: protocol || `TERMO-${new Date().getFullYear()}-0001`,
+        sha256: liveSha256Hash,
+      })
+      setAdoptView('success')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      setFormError(
+        err?.message ||
+          'Não foi possível confirmar a adoção. Verifique os dados e tente novamente.',
+      )
+    }
   }
 
   // TELA INTEIRA: História completa do animal + Fluxo de Adoção em 3 Etapas

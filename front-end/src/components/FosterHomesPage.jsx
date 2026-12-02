@@ -13,15 +13,15 @@ import {
 } from 'lucide-react'
 import {
   FOSTER_FILTERS,
-  FOSTER_HOMES,
   FOSTER_TAG_OPTIONS,
   INITIAL_ANIMAL_FORM,
-  INITIAL_RESCUED_ANIMALS,
   SUPPLY_SUGGESTIONS,
   createEntityId,
   normalizeSearchText,
 } from '../data/fosterHomesData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
+import { api } from '../services/api'
+import { ConfirmDialog } from './ConfirmDialog'
 import { CreateAnimalForm } from './CreateAnimalForm'
 import { FosterHomeCard } from './FosterHomeCard'
 import { WhatsAppInput } from './WhatsAppInput'
@@ -33,10 +33,8 @@ export function FosterHomesPage({
   animals: externalAnimals,
   onAnimalsChange,
 }) {
-  const [internalHomes, setInternalHomes] = useState(FOSTER_HOMES)
-  const [internalAnimals, setInternalAnimals] = useState(
-    INITIAL_RESCUED_ANIMALS,
-  )
+  const [internalHomes, setInternalHomes] = useState([])
+  const [internalAnimals, setInternalAnimals] = useState([])
   const homes = externalHomes ?? internalHomes
   const setHomes = onHomesChange ?? setInternalHomes
   const animals = externalAnimals ?? internalAnimals
@@ -44,8 +42,10 @@ export function FosterHomesPage({
   const [searchQuery, setSearchQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState('todos')
 
-  // Estado do modal "Cadastrar novo LT"
+  // Estado do modal "Cadastrar novo LT" ou "Editar LT"
   const [createOpen, setCreateOpen] = useState(false)
+  const [editingHomeId, setEditingHomeId] = useState(null)
+  const [confirmDeleteHome, setConfirmDeleteHome] = useState(null)
   const [newName, setNewName] = useState('')
   const [newNeighborhood, setNewNeighborhood] = useState('')
   const [newCapacity, setNewCapacity] = useState('3')
@@ -58,9 +58,7 @@ export function FosterHomesPage({
   // Estado do modal "Alocar animal no LT" (abre ao clicar em cima do LT)
   const [selectedHomeId, setSelectedHomeId] = useState(null)
   const [animalMode, setAnimalMode] = useState('select') // 'select' | 'create'
-  const [selectedAnimalId, setSelectedAnimalId] = useState(
-    INITIAL_RESCUED_ANIMALS[0]?.id ?? '',
-  )
+  const [selectedAnimalId, setSelectedAnimalId] = useState('')
   const [newAnimalForm, setNewAnimalForm] = useState(INITIAL_ANIMAL_FORM)
   const [suppliesDescription, setSuppliesDescription] = useState('')
   const [allocateError, setAllocateError] = useState('')
@@ -122,6 +120,7 @@ export function FosterHomesPage({
   }
 
   function resetCreateForm() {
+    setEditingHomeId(null)
     setNewName('')
     setNewNeighborhood('')
     setNewCapacity('3')
@@ -135,6 +134,26 @@ export function FosterHomesPage({
   function handleOpenCreate() {
     resetCreateForm()
     setCreateOpen(true)
+  }
+
+  function handleOpenEditHome(home) {
+    setEditingHomeId(home.id)
+    setNewName(home.name ?? '')
+    setNewNeighborhood(home.neighborhood ?? '')
+    setNewCapacity(String(home.capacity ?? 3))
+    setNewOccupied(String(home.occupied ?? 0))
+    setNewDdi(DEFAULT_DDI)
+    setNewPhone(home.phoneDisplay ?? '')
+    setSelectedTags(
+      Array.isArray(home.tags) ? home.tags.map((t) => t.label) : [],
+    )
+    setFormError('')
+    setCreateOpen(true)
+  }
+
+  function handleDeleteHome(home) {
+    setHomes((prev) => prev.filter((item) => item.id !== home.id))
+    api.deleteFosterHome(home.id).catch(() => {})
   }
 
   function toggleTag(tagLabel) {
@@ -185,6 +204,40 @@ export function FosterHomesPage({
       selectedTags.includes(option.label),
     )
 
+    if (editingHomeId) {
+      const updatedHomePayload = {
+        id: editingHomeId,
+        name: cleanName,
+        neighborhood: cleanNeighborhood,
+        occupied: occupiedNum,
+        capacity: capacityNum,
+        isSpecial: tags.some((tag) => tag.special),
+        tags,
+        phoneDisplay: newDdi === '+55' ? newPhone : `${newDdi} ${newPhone}`,
+        whatsappNumber: `${ddiDigits}${phoneDigits}`,
+      }
+
+      setHomes((prev) =>
+        prev.map((h) =>
+          h.id === editingHomeId ? { ...h, ...updatedHomePayload } : h,
+        ),
+      )
+      setCreateOpen(false)
+      resetCreateForm()
+
+      api
+        .updateFosterHome(editingHomeId, updatedHomePayload)
+        .then((saved) => {
+          if (saved?.id) {
+            setHomes((prev) =>
+              prev.map((h) => (h.id === saved.id ? saved : h)),
+            )
+          }
+        })
+        .catch(() => {})
+      return
+    }
+
     const createdHome = {
       id: createEntityId('lar'),
       name: cleanName,
@@ -201,6 +254,17 @@ export function FosterHomesPage({
     setHomes((prev) => [createdHome, ...prev])
     setCreateOpen(false)
     resetCreateForm()
+
+    api
+      .createFosterHome(createdHome)
+      .then((saved) => {
+        if (saved?.id) {
+          setHomes((prev) =>
+            prev.map((h) => (h.id === createdHome.id ? saved : h)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleOpenAllocate(home) {
@@ -241,6 +305,17 @@ export function FosterHomesPage({
         }
       }),
     )
+
+    api
+      .removeFosterAllocation(homeId, allocationId)
+      .then((updatedHome) => {
+        if (updatedHome?.id) {
+          setHomes((prev) =>
+            prev.map((h) => (h.id === updatedHome.id ? updatedHome : h)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleAllocateSubmit(event) {
@@ -263,6 +338,7 @@ export function FosterHomesPage({
         species: newAnimalForm.species,
         sex: newAnimalForm.sex,
         size: newAnimalForm.size,
+        weight: (newAnimalForm.weight || '').trim(),
         story: newAnimalForm.story.trim(),
         healthChecklist: newAnimalForm.healthChecklist ?? [],
       }
@@ -308,6 +384,21 @@ export function FosterHomesPage({
         }
       }),
     )
+
+    api
+      .allocateAnimalToFosterHome(selectedHome.id, {
+        animalId: animalMode === 'select' ? animalToAllocate.id : null,
+        newAnimal: animalMode === 'create' ? animalToAllocate : null,
+        supplies: cleanSupplies,
+      })
+      .then((updatedHome) => {
+        if (updatedHome?.id) {
+          setHomes((prev) =>
+            prev.map((h) => (h.id === updatedHome.id ? updatedHome : h)),
+          )
+        }
+      })
+      .catch(() => {})
 
     handleCloseAllocate()
   }
@@ -418,6 +509,8 @@ export function FosterHomesPage({
                   key={home.id}
                   home={home}
                   onSelect={handleOpenAllocate}
+                  onEdit={handleOpenEditHome}
+                  onDelete={(target) => setConfirmDeleteHome(target)}
                 />
               ))
             ) : (
@@ -819,10 +912,12 @@ export function FosterHomesPage({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <Dialog.Title className="text-lg font-bold text-stone-900">
-                  Cadastrar novo LT
+                  {editingHomeId ? 'Editar lar temporário' : 'Cadastrar novo LT'}
                 </Dialog.Title>
                 <Dialog.Description className="mt-1 text-sm text-stone-600">
-                  Adicione um novo lar temporário ao banco da equipe.
+                  {editingHomeId
+                    ? 'Atualize os dados, capacidade e perfil deste lar temporário.'
+                    : 'Adicione um novo lar temporário ao banco da equipe.'}
                 </Dialog.Description>
               </div>
 
@@ -998,6 +1093,18 @@ export function FosterHomesPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteHome)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteHome(null)
+        }}
+        title={`Excluir "${confirmDeleteHome?.name}"?`}
+        description="Este lar temporário será removido permanentemente do banco de dados da equipe."
+        onConfirm={() => {
+          if (confirmDeleteHome) handleDeleteHome(confirmDeleteHome)
+        }}
+      />
     </div>
   )
 }

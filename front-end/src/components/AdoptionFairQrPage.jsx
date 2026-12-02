@@ -7,6 +7,7 @@ import {
   FileCheck,
   HeartHandshake,
   PawPrint,
+  Pencil,
   Plus,
   QrCode,
   ShieldCheck,
@@ -17,13 +18,10 @@ import {
 import {
   ADOPTION_TERM_CLAUSES,
   DIFFERENTIATION_SUGGESTIONS,
-  INITIAL_FAIR_ADOPTED_PETS,
-  INITIAL_FAIR_PENS,
 } from '../data/fairQrData'
-import {
-  INITIAL_RESCUED_ANIMALS,
-  createEntityId,
-} from '../data/fosterHomesData'
+import { createEntityId } from '../data/fosterHomesData'
+import { api } from '../services/api'
+import { ConfirmDialog } from './ConfirmDialog'
 import { FairPenQrTotemModal } from './FairPenQrTotemModal'
 import { FairPenScannedPage } from './FairPenScannedPage'
 
@@ -35,12 +33,12 @@ export function AdoptionFairQrPage({
   adoptedPets: externalAdoptedPets,
   onAdoptedPetsChange,
   baseAnimals: externalBaseAnimals,
+  staffName = 'Coordenação VoluntariadPET',
+  onAdoptAnimal,
 }) {
-  const [internalPens, setInternalPens] = useState(INITIAL_FAIR_PENS)
-  const [internalAdoptedPets, setInternalAdoptedPets] = useState(
-    INITIAL_FAIR_ADOPTED_PETS,
-  )
-  const [internalBaseAnimals] = useState(INITIAL_RESCUED_ANIMALS)
+  const [internalPens, setInternalPens] = useState([])
+  const [internalAdoptedPets, setInternalAdoptedPets] = useState([])
+  const [internalBaseAnimals] = useState([])
 
   const pens = externalPens ?? internalPens
   const setPens = onPensChange ?? setInternalPens
@@ -76,6 +74,99 @@ export function AdoptionFairQrPage({
 
   // Modal: Visualizar Termo de Adoção Assinado
   const [selectedAdoptedPet, setSelectedAdoptedPet] = useState(null)
+
+  // Modal: Editar cercadinho / baia
+  const [editingPen, setEditingPen] = useState(null)
+  const [editPenNumber, setEditPenNumber] = useState('')
+  const [editPenName, setEditPenName] = useState('')
+  const [editPenError, setEditPenError] = useState('')
+
+  // Modal: Editar diferenciação de animal no cercadinho
+  const [editingPenAnimalCtx, setEditingPenAnimalCtx] = useState(null)
+  const [editAnimalDiff, setEditAnimalDiff] = useState('')
+
+  function handleOpenEditPen(pen) {
+    setEditingPen(pen)
+    setEditPenNumber(pen.number ?? '')
+    setEditPenName(pen.name ?? '')
+    setEditPenError('')
+  }
+
+  function handleEditPenSubmit(event) {
+    event.preventDefault()
+    if (!editingPen) return
+    const cleanNum = editPenNumber.trim()
+    const cleanName = editPenName.trim()
+    if (!cleanNum) {
+      setEditPenError('Informe o número do cercadinho ou baia.')
+      return
+    }
+    setPens((prev) =>
+      prev.map((p) =>
+        p.id === editingPen.id
+          ? {
+              ...p,
+              number: cleanNum,
+              name: cleanName,
+              qrCodeUrl: `/?baia=${cleanNum}`,
+            }
+          : p,
+      ),
+    )
+    setEditingPen(null)
+
+    api
+      .updateFairPen(editingPen.id, { number: cleanNum, name: cleanName })
+      .then((saved) => {
+        if (saved?.id) {
+          setPens((prev) =>
+            prev.map((p) =>
+              p.id === saved.id ? { ...p, ...saved, animals: p.animals } : p,
+            ),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+
+  function handleDeletePen(penId) {
+    setPens((prev) => prev.filter((p) => p.id !== penId))
+    api.deleteFairPen(penId).catch(() => {})
+  }
+
+  function handleOpenEditPenAnimal(pen, animal) {
+    setEditingPenAnimalCtx({ penId: pen.id, animal })
+    setEditAnimalDiff(animal.differentiation ?? '')
+  }
+
+  function handleEditPenAnimalSubmit(event) {
+    event.preventDefault()
+    if (!editingPenAnimalCtx) return
+    const { penId, animal } = editingPenAnimalCtx
+    const cleanDiff = editAnimalDiff.trim()
+    if (!cleanDiff) return
+
+    setPens((prev) =>
+      prev.map((p) =>
+        p.id === penId
+          ? {
+              ...p,
+              animals: p.animals.map((a) =>
+                a.id === animal.id ? { ...a, differentiation: cleanDiff } : a,
+              ),
+            }
+          : p,
+      ),
+    )
+    setEditingPenAnimalCtx(null)
+
+    api
+      .updateFairPenAnimal(penId, animal.id, {
+        animalId: animal.animalId || animal.id,
+        differentiation: cleanDiff,
+      })
+      .catch(() => {})
+  }
 
   const targetPen = pens.find((pen) => pen.id === targetPenId) ?? null
   const scannedPen = pens.find((pen) => pen.id === scannedPenId) ?? null
@@ -190,6 +281,24 @@ export function AdoptionFairQrPage({
 
     setPens((prev) => [...prev, newPen])
     setCreatePenOpen(false)
+
+    api
+      .createFairPen({
+        number: cleanNumber,
+        name: cleanName,
+        animals: chosenIds.map((id) => ({
+          animalId: id,
+          differentiation: selectedPenAnimals[id].trim(),
+        })),
+      })
+      .then((savedPen) => {
+        if (savedPen?.id) {
+          setPens((prev) =>
+            prev.map((p) => (p.id === newPen.id ? savedPen : p)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
   function handleOpenAddAnimalToPen(pen) {
@@ -249,6 +358,20 @@ export function AdoptionFairQrPage({
       ),
     )
 
+    api
+      .addAnimalToFairPen(targetPen.id, {
+        animalId: base.id,
+        differentiation: cleanDiff,
+      })
+      .then((savedPen) => {
+        if (savedPen?.id) {
+          setPens((prev) =>
+            prev.map((p) => (p.id === savedPen.id ? savedPen : p)),
+          )
+        }
+      })
+      .catch(() => {})
+
     setTargetPenId(null)
   }
 
@@ -263,88 +386,65 @@ export function AdoptionFairQrPage({
           : pen,
       ),
     )
+
+    api
+      .removeAnimalFromFairPen(penId, penAnimalId)
+      .then((savedPen) => {
+        if (savedPen?.id) {
+          setPens((prev) =>
+            prev.map((p) => (p.id === savedPen.id ? savedPen : p)),
+          )
+        }
+      })
+      .catch(() => {})
   }
 
-  function handleQuickMarkAdopted(pen, penAnimal) {
-    const protocolNum = String(196 + adoptedPets.length).padStart(4, '0')
-    const newAdopted = {
-      id: createEntityId('adopted'),
-      animalId: penAnimal.animalId,
-      photo: penAnimal.photo,
-      name: penAnimal.name,
-      species: penAnimal.species,
-      sex: penAnimal.sex,
-      size: penAnimal.size,
-      weight: penAnimal.weight ?? '',
-      differentiation: penAnimal.differentiation,
-      penLabel: formatPenTitle(pen),
-      adoptedAt: 'Agora mesmo',
-      term: {
-        protocol: `TERMO-2026-${protocolNum}`,
-        signedAt: '22/11/2026 · Assinado na feira',
-        adopterName: 'Carlos Eduardo Figueiredo',
-        adopterCpf: '142.619.402-11',
-        adopterPhone: '+55 (38) 99931-4820',
-        adopterAddress: 'Rua Santa Terezinha, 85 · Centro, Montes Claros/MG',
-        staffResponsible: 'Marina Costa (Equipe VoluntariadPET)',
-        signatureText: 'Carlos Eduardo Figueiredo',
-        signatureDataUrl: null,
-        verificationHash:
-          'e4b19a07c53d82f46a9103b8c7d25e14f903a8c62d7b41e58a0c39f2d74e1865',
-        healthSummary:
-          'Avaliação veterinária em dia, vermifugado e apto para adoção responsável',
-        comfortAnswers: {
-          housingType: 'Casa com quintal murado',
-          escapeSafety: 'Totalmente telado e portão fechado',
-          otherAnimals: 'Não possuo outros animais',
-          environment: 'Livre dentro de casa',
-        },
-      },
-    }
+  // Modal: Confirmar exclusão de cercadinho ou animal do cercadinho
+  const [confirmDeleteState, setConfirmDeleteState] = useState(null)
 
-    setAdoptedPets((prev) => [newAdopted, ...prev])
-    handleRemoveAnimalFromPen(pen.id, penAnimal.id)
+  function handleQuickMarkAdopted(pen) {
+    // Abre a ficha pública do cercadinho para registrar a adoção real com termo e assinatura digital
+    setScannedPenId(pen.id)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  function handleVisitorAdoptAnimal(pen, penAnimal, adopterInfo) {
-    const protocolNum = String(196 + adoptedPets.length).padStart(4, '0')
-    const protocol = `TERMO-2026-${protocolNum}`
-    const healthText =
-      penAnimal.healthChecklist?.length > 0
-        ? penAnimal.healthChecklist.join(', ')
-        : 'Avaliação veterinária em dia e apto para adoção responsável'
-
-    const newAdopted = {
-      id: createEntityId('adopted'),
-      animalId: penAnimal.animalId,
-      photo: penAnimal.photo,
-      name: penAnimal.name,
-      species: penAnimal.species,
-      sex: penAnimal.sex,
-      size: penAnimal.size,
-      weight: penAnimal.weight ?? '',
-      differentiation: penAnimal.differentiation,
-      penLabel: formatPenTitle(pen),
-      adoptedAt: 'Agora pelo QR Code',
-      term: {
-        protocol,
-        signedAt: '22/11/2026 · Assinado via QR Code na feira',
-        adopterName: adopterInfo.adopterName,
-        adopterCpf: adopterInfo.adopterCpf,
-        adopterPhone: adopterInfo.adopterPhone,
-        adopterAddress: adopterInfo.adopterAddress,
-        staffResponsible: 'Marina Costa (Equipe VoluntariadPET)',
-        signatureText: adopterInfo.adopterName,
-        signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
-        verificationHash: adopterInfo.verificationHash,
-        healthSummary: healthText,
-        comfortAnswers: adopterInfo.comfortAnswers ?? null,
-      },
+  async function handleVisitorAdoptAnimal(pen, penAnimal, adopterInfo) {
+    if (onAdoptAnimal) {
+      return onAdoptAnimal(pen, penAnimal, adopterInfo)
     }
 
-    setAdoptedPets((prev) => [newAdopted, ...prev])
-    handleRemoveAnimalFromPen(pen.id, penAnimal.id)
-    return protocol
+    const savedAdoption = await api.confirmAdoption({
+      animalId: penAnimal.animalId,
+      penId: pen.id,
+      originLocationLabel: formatPenTitle(pen),
+      differentiation: penAnimal.differentiation,
+      adopterName: adopterInfo.adopterName,
+      adopterCpf: adopterInfo.adopterCpf,
+      adopterPhone: adopterInfo.adopterPhone,
+      adopterAddress: adopterInfo.adopterAddress,
+      signatureDataUrl: adopterInfo.signatureDataUrl ?? null,
+      verificationHash: adopterInfo.verificationHash,
+      comfortAnswers: adopterInfo.comfortAnswers ?? null,
+    })
+
+    if (savedAdoption?.id) {
+      setAdoptedPets((prev) => [savedAdoption, ...prev])
+    }
+    setPens((prev) =>
+      prev.map((p) =>
+        p.id === pen.id
+          ? {
+              ...p,
+              animals: p.animals.filter(
+                (a) =>
+                  a.id !== penAnimal.id && a.animalId !== penAnimal.animalId,
+              ),
+            }
+          : p,
+      ),
+    )
+
+    return savedAdoption?.term?.protocol || staffName
   }
 
   if (scannedPen) {
@@ -454,6 +554,30 @@ export function AdoptionFairQrPage({
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
+                        onClick={() => handleOpenEditPen(pen)}
+                        aria-label={`Editar Cercadinho #${pen.number}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-600 shadow-2xs transition-colors hover:bg-stone-100 hover:text-brand cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmDeleteState({
+                            title: `Excluir Cercadinho #${pen.number}?`,
+                            description: `Tem certeza que deseja excluir o Cercadinho #${pen.number}? Os animais continuarão salvos na base da ONG.`,
+                            onConfirm: () => handleDeletePen(pen.id),
+                          })
+                        }
+                        aria-label={`Excluir Cercadinho #${pen.number}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 shadow-2xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => {
                           setScannedPenId(pen.id)
                           window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -533,7 +657,28 @@ export function AdoptionFairQrPage({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handleRemoveAnimalFromPen(pen.id, animal.id)
+                                  handleOpenEditPenAnimal(pen, animal)
+                                }
+                                aria-label={`Editar diferenciação de ${animal.name}`}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-200/70 hover:text-brand cursor-pointer"
+                              >
+                                <Pencil
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmDeleteState({
+                                    title: `Remover ${animal.name} do cercadinho?`,
+                                    description: `${animal.name} será retirado apenas deste cercadinho, mas continuará na base de animais resgatados.`,
+                                    onConfirm: () =>
+                                      handleRemoveAnimalFromPen(
+                                        pen.id,
+                                        animal.id,
+                                      ),
+                                  })
                                 }
                                 aria-label={`Remover ${animal.name} do cercadinho`}
                                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-stone-400 hover:bg-red-50 hover:text-red-700 cursor-pointer"
@@ -1274,6 +1419,192 @@ export function AdoptionFairQrPage({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      {/* Modal: Editar Cercadinho / Baia */}
+      <Dialog.Root
+        open={Boolean(editingPen)}
+        onOpenChange={(open) => {
+          if (!open) setEditingPen(null)
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <Dialog.Title className="text-lg font-bold text-stone-900">
+                  Editar cercadinho / baia
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-xs text-stone-500">
+                  Altere o número ou o nome desta baia.
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+
+            <form
+              onSubmit={handleEditPenSubmit}
+              className="mt-4 space-y-3.5"
+              noValidate
+            >
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-1 space-y-1.5">
+                  <label
+                    htmlFor="edit-pen-number"
+                    className="block text-xs font-semibold text-stone-700"
+                  >
+                    Número
+                  </label>
+                  <input
+                    id="edit-pen-number"
+                    type="text"
+                    required
+                    value={editPenNumber}
+                    onChange={(e) => {
+                      setEditPenNumber(e.target.value)
+                      setEditPenError('')
+                    }}
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-stone-900 tabular-nums focus:border-brand focus:outline-none"
+                  />
+                </div>
+                <div className="col-span-2 space-y-1.5">
+                  <label
+                    htmlFor="edit-pen-name"
+                    className="block text-xs font-semibold text-stone-700"
+                  >
+                    Nome da baia
+                  </label>
+                  <input
+                    id="edit-pen-name"
+                    type="text"
+                    value={editPenName}
+                    onChange={(e) => setEditPenName(e.target.value)}
+                    placeholder="Ex: Área Filhotes"
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {editPenError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {editPenError}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Modal: Editar diferenciação de animal no cercadinho */}
+      <Dialog.Root
+        open={Boolean(editingPenAnimalCtx)}
+        onOpenChange={(open) => {
+          if (!open) setEditingPenAnimalCtx(null)
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <Dialog.Title className="text-lg font-bold text-stone-900">
+                  Editar diferenciação
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-xs text-stone-500">
+                  Como identificar {editingPenAnimalCtx?.animal?.name} na baia
+                </Dialog.Description>
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+
+            <form
+              onSubmit={handleEditPenAnimalSubmit}
+              className="mt-4 space-y-3.5"
+              noValidate
+            >
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="edit-animal-diff"
+                  className="block text-xs font-semibold text-stone-700"
+                >
+                  Característica visual (coleira, bandana, pelagem)
+                </label>
+                <input
+                  id="edit-animal-diff"
+                  type="text"
+                  required
+                  value={editAnimalDiff}
+                  onChange={(e) => setEditAnimalDiff(e.target.value)}
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-brand focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Dialog.Close asChild>
+                  <button
+                    type="button"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteState(null)
+        }}
+        title={confirmDeleteState?.title}
+        description={confirmDeleteState?.description}
+        onConfirm={confirmDeleteState?.onConfirm}
+      />
     </div>
   )
 }

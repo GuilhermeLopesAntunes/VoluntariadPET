@@ -9,11 +9,12 @@ import {
   FileCheck,
   Gift,
   Heart,
-  PawPrint,
+  Pencil,
   Plus,
   QrCode,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Users,
   X,
 } from 'lucide-react'
@@ -23,45 +24,23 @@ import {
   SPONSORSHIP_FREQUENCY_OPTIONS,
 } from '../data/sponsorshipQuotasData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import {
-  ONG_PIX_BENEFICIARY,
-  ONG_PIX_CNPJ,
-  buildPixBrCodePayload,
-  buildRealQrCodeMatrix,
+  buildBrandingPixInfo,
   formatBrlCurrency,
 } from '../data/transparencyData'
+import { ConfirmDialog } from './ConfirmDialog'
+import { BrandLogoIcon } from './BrandLogoIcon'
+import { QrCodeSvg } from './QrCodeSvg'
 import { WhatsAppInput } from './WhatsAppInput'
 
-function DynamicPixQrSvg({ payload, className = 'h-40 w-40' }) {
-  const matrix = buildRealQrCodeMatrix(payload)
-  const moduleCount = matrix.length
-  const quietZone = 3
-  const viewBoxSize = moduleCount + quietZone * 2
-
+function DynamicPixQrSvg({ payload, beneficiary, className = 'h-40 w-40' }) {
   return (
-    <svg
-      viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
-      shapeRendering="crispEdges"
+    <QrCodeSvg
+      payload={payload}
       className={className}
-      role="img"
-      aria-label={`QR Code Pix da cota de apadrinhamento para ${ONG_PIX_BENEFICIARY}`}
-    >
-      <rect width={viewBoxSize} height={viewBoxSize} fill="#ffffff" />
-      {matrix.map((row, rIdx) =>
-        row.map((isDark, cIdx) =>
-          isDark ? (
-            <rect
-              key={`${rIdx}-${cIdx}`}
-              x={cIdx + quietZone}
-              y={rIdx + quietZone}
-              width={1}
-              height={1}
-              fill="#1c1917"
-            />
-          ) : null,
-        ),
-      )}
-    </svg>
+      ariaLabel={`QR Code Pix da cota de apadrinhamento para ${beneficiary}`}
+    />
   )
 }
 
@@ -70,10 +49,14 @@ export function SponsorshipQuotasPage({
   quotas = [],
   onSponsorQuota,
   onCreateQuota,
+  onUpdateQuota,
+  onDeleteQuota,
   onOpenAccountability,
   isStaffMode = false,
+  branding = DEFAULT_BRANDING_CONFIG,
 }) {
   const [activeCategory, setActiveCategory] = useState('todas')
+  const [confirmDeleteQuota, setConfirmDeleteQuota] = useState(null)
 
   // Modal: Apadrinhar uma cota
   const [selectedQuota, setSelectedQuota] = useState(null)
@@ -89,8 +72,9 @@ export function SponsorshipQuotasPage({
   const [sponsorError, setSponsorError] = useState('')
   const [sponsorSuccess, setSponsorSuccess] = useState(false)
 
-  // Modal: Criar nova cota / campanha (para a equipe ou criação rápida)
+  // Modal: Criar ou Editar cota / campanha (para a equipe)
   const [createOpen, setCreateOpen] = useState(false)
+  const [editingQuotaId, setEditingQuotaId] = useState(null)
   const [newTitle, setNewTitle] = useState('')
   const [newCategoryKey, setNewCategoryKey] = useState('racao')
   const [customCategoryLabel, setCustomCategoryLabel] = useState('')
@@ -99,6 +83,44 @@ export function SponsorshipQuotasPage({
   const [newQuotaValue, setNewQuotaValue] = useState('90')
   const [newTotalQuotas, setNewTotalQuotas] = useState('15')
   const [createError, setCreateError] = useState('')
+
+  function resetQuotaForm() {
+    setEditingQuotaId(null)
+    setNewTitle('')
+    setCustomCategoryLabel('')
+    setNewCategoryKey('racao')
+    setNewImpact('')
+    setNewDescription('')
+    setNewQuotaValue('90')
+    setNewTotalQuotas('15')
+    setCreateError('')
+  }
+
+  function handleOpenCreateQuota() {
+    resetQuotaForm()
+    setCreateOpen(true)
+  }
+
+  function handleOpenEditQuota(quota) {
+    setEditingQuotaId(quota.id)
+    setNewTitle(quota.title ?? '')
+    const isKnownCat = SPONSORSHIP_CATEGORIES.some(
+      (c) => c.id !== 'todas' && c.id === quota.categoryKey,
+    )
+    if (isKnownCat) {
+      setNewCategoryKey(quota.categoryKey)
+      setCustomCategoryLabel('')
+    } else {
+      setNewCategoryKey('personalizada')
+      setCustomCategoryLabel(quota.categoryLabel ?? '')
+    }
+    setNewImpact(quota.impactSummary ?? '')
+    setNewDescription(quota.description ?? '')
+    setNewQuotaValue(String(quota.quotaValue ?? 90))
+    setNewTotalQuotas(String(quota.totalQuotas ?? 15))
+    setCreateError('')
+    setCreateOpen(true)
+  }
 
   // Categorias dinâmicas (padrão + categorias personalizadas criadas)
   const customCategories = Array.from(
@@ -138,12 +160,13 @@ export function SponsorshipQuotasPage({
     ? selectedQuota.quotaValue * quantity
     : 0
 
-  const selectedPixBrCode = selectedQuota
-    ? buildPixBrCodePayload({
-        txid: `${selectedQuota.txidPrefix || 'COTAPET'}${quantity}X`,
-        amount: selectedTotalAmount,
-      })
-    : ''
+  const selectedPixInfo = buildBrandingPixInfo(branding, {
+    txid: selectedQuota
+      ? `${selectedQuota.txidPrefix || 'COTAPET'}${quantity}X`
+      : 'COTAPET',
+    amount: selectedTotalAmount,
+  })
+  const selectedPixBrCode = selectedQuota ? selectedPixInfo.brCode : ''
 
   function handleOpenSponsorModal(quota) {
     setSelectedQuota(quota)
@@ -157,7 +180,7 @@ export function SponsorshipQuotasPage({
 
   async function handleCopyPixKey() {
     try {
-      await navigator.clipboard.writeText(ONG_PIX_CNPJ)
+      await navigator.clipboard.writeText(selectedPixInfo.pixKeyDisplay)
       setCopiedPixKey(true)
       setTimeout(() => setCopiedPixKey(false), 2000)
     } catch {
@@ -270,6 +293,25 @@ export function SponsorshipQuotasPage({
     const resolvedCategoryLabel =
       newCategoryKey === 'personalizada' ? cleanCustomCat : catObj.label
 
+    if (editingQuotaId) {
+      const updatedPayload = {
+        id: editingQuotaId,
+        categoryKey: resolvedCategoryKey,
+        categoryLabel: resolvedCategoryLabel,
+        title: cleanTitle,
+        impactSummary: cleanImpact,
+        description:
+          newDescription.trim() ||
+          'Campanha de apadrinhamento direto com prestação de contas integral.',
+        quotaValue: valNum,
+        totalQuotas: totalNum,
+      }
+      onUpdateQuota?.(editingQuotaId, updatedPayload)
+      resetQuotaForm()
+      setCreateOpen(false)
+      return
+    }
+
     const created = {
       id: `cota-${Date.now()}`,
       categoryKey: resolvedCategoryKey,
@@ -287,14 +329,7 @@ export function SponsorshipQuotasPage({
     }
 
     onCreateQuota?.(created)
-    setNewTitle('')
-    setCustomCategoryLabel('')
-    setNewCategoryKey('racao')
-    setNewImpact('')
-    setNewDescription('')
-    setNewQuotaValue('90')
-    setNewTotalQuotas('15')
-    setCreateError('')
+    resetQuotaForm()
     setCreateOpen(false)
   }
 
@@ -304,12 +339,16 @@ export function SponsorshipQuotasPage({
         {/* Topo com identidade da ONG e botão Voltar */}
         <header className="flex h-10 items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
-              <PawPrint className="h-5 w-5" aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand text-white shadow-xs">
+              <BrandLogoIcon
+                iconName={branding?.iconName}
+                customLogoUrl={branding?.customLogoUrl}
+                className="h-5 w-5"
+              />
             </span>
             <div>
               <p className="text-sm font-extrabold tracking-tight text-stone-900">
-                VoluntariadPET
+                {branding?.ongName || 'VoluntariadPET'}
               </p>
               <p className="text-[11px] font-medium text-stone-500">
                 {isStaffMode
@@ -384,7 +423,7 @@ export function SponsorshipQuotasPage({
             {isStaffMode && (
               <button
                 type="button"
-                onClick={() => setCreateOpen(true)}
+                onClick={handleOpenCreateQuota}
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-brand-border bg-brand-soft px-4 py-2.5 text-xs font-bold text-brand transition-colors hover:bg-stone-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -469,13 +508,35 @@ export function SponsorshipQuotasPage({
                         </h3>
                       </div>
 
-                      <div className="shrink-0 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-right">
-                        <span className="block text-[10px] font-medium text-stone-500">
-                          1 cota
-                        </span>
-                        <span className="text-sm font-extrabold text-brand tabular-nums">
-                          {formatBrlCurrency(quota.quotaValue)}
-                        </span>
+                      <div className="flex shrink-0 items-start gap-1.5">
+                        {isStaffMode && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditQuota(quota)}
+                              aria-label={`Editar campanha ${quota.title}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-600 shadow-2xs transition-colors hover:bg-stone-100 hover:text-brand cursor-pointer"
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteQuota(quota)}
+                              aria-label={`Excluir campanha ${quota.title}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 shadow-2xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
+                        <div className="rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-right">
+                          <span className="block text-[10px] font-medium text-stone-500">
+                            1 cota
+                          </span>
+                          <span className="text-sm font-extrabold text-brand tabular-nums">
+                            {formatBrlCurrency(quota.quotaValue)}
+                          </span>
+                        </div>
                       </div>
                     </div>
 
@@ -774,6 +835,7 @@ export function SponsorshipQuotasPage({
                         <div className="my-1 rounded-xl border border-stone-200 bg-white p-2 shadow-2xs">
                           <DynamicPixQrSvg
                             payload={selectedPixBrCode}
+                            beneficiary={selectedPixInfo.beneficiaryDisplay}
                             className="h-36 w-36"
                           />
                         </div>
@@ -810,7 +872,7 @@ export function SponsorshipQuotasPage({
 
                           <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px]">
                             <span className="font-mono font-semibold text-stone-700">
-                              CNPJ: {ONG_PIX_CNPJ}
+                              Chave Pix: {selectedPixInfo.pixKeyDisplay}
                             </span>
                             <button
                               type="button"
@@ -931,10 +993,14 @@ export function SponsorshipQuotasPage({
                 </span>
                 <div>
                   <Dialog.Title className="text-base font-bold text-stone-900">
-                    Nova Cota de Apadrinhamento
+                    {editingQuotaId
+                      ? 'Editar Campanha de Cota'
+                      : 'Nova Cota de Apadrinhamento'}
                   </Dialog.Title>
                   <Dialog.Description className="text-xs text-stone-500">
-                    Crie uma meta de ração, vacina ou campanha
+                    {editingQuotaId
+                      ? 'Atualize os dados, valor ou meta desta campanha'
+                      : 'Crie uma meta de ração, vacina ou campanha'}
                   </Dialog.Description>
                 </div>
               </div>
@@ -1177,13 +1243,25 @@ export function SponsorshipQuotasPage({
                   type="submit"
                   className="rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white hover:bg-brand-hover cursor-pointer"
                 >
-                  Publicar cota
+                  {editingQuotaId ? 'Salvar alterações' : 'Publicar cota'}
                 </button>
               </div>
             </form>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteQuota)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteQuota(null)
+        }}
+        title={`Excluir campanha "${confirmDeleteQuota?.title}"?`}
+        description="Esta campanha de apadrinhamento será removida permanentemente do banco de dados."
+        onConfirm={() => {
+          if (confirmDeleteQuota) onDeleteQuota?.(confirmDeleteQuota.id)
+        }}
+      />
     </div>
   )
 }

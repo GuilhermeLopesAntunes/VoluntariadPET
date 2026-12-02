@@ -1,17 +1,26 @@
-import { Lock, PawPrint } from 'lucide-react'
+import { Lock } from 'lucide-react'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
+import { BrandLogoIcon } from './BrandLogoIcon'
 
-export function Header({ onOpenStaffLogin }) {
+export function Header({
+  onOpenStaffLogin,
+  branding = DEFAULT_BRANDING_CONFIG,
+}) {
   return (
     <header className="flex items-center justify-between gap-3">
       <a
         href="#inicio"
         className="flex items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand rounded-xl"
       >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
-          <PawPrint className="h-5 w-5" aria-hidden="true" />
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand text-white shadow-xs">
+          <BrandLogoIcon
+            iconName={branding?.iconName}
+            customLogoUrl={branding?.customLogoUrl}
+            className="h-5 w-5"
+          />
         </span>
         <span className="text-lg font-extrabold tracking-tight text-stone-900">
-          VoluntariadPET
+          {branding?.ongName || 'VoluntariadPET'}
         </span>
       </a>
 
