@@ -8,6 +8,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -57,6 +58,7 @@ public class FosterHome {
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "foster_home_tags", joinColumns = @JoinColumn(name = "foster_home_id"))
+    @OrderColumn(name = "item_order")
     @Builder.Default
     private List<FosterTag> tags = new ArrayList<>();
 

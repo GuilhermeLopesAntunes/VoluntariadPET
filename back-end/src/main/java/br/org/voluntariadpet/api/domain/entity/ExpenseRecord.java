@@ -10,6 +10,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
@@ -70,6 +71,7 @@ public class ExpenseRecord {
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "expense_record_receipt_items", joinColumns = @JoinColumn(name = "expense_id"))
+    @OrderColumn(name = "item_order")
     @Column(name = "receipt_item")
     @Builder.Default
     private List<String> receiptItems = new ArrayList<>();
