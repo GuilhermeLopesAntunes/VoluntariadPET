@@ -1,18 +1,28 @@
 package br.org.voluntariadpet.api.config;
 
+import br.org.voluntariadpet.api.config.tenant.TenantContext;
+import br.org.voluntariadpet.api.config.tenant.TenantProperties;
 import br.org.voluntariadpet.api.domain.entity.*;
 import br.org.voluntariadpet.api.domain.enums.*;
 import br.org.voluntariadpet.api.repository.*;
 import java.math.BigDecimal;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
+@Order(2)
 @ConditionalOnProperty(name = "app.demo.enabled", havingValue = "true", matchIfMissing = false)
 public class DataSeeder implements CommandLineRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(DataSeeder.class);
 
     private final StaffMemberRepository staffRepo;
     private final StaffAccessRequestRepository accessRequestRepo;
@@ -31,6 +41,8 @@ public class DataSeeder implements CommandLineRunner {
     private final MonthlyTransparencyReportRepository reportRepo;
     private final TelegramBotConfigRepository botRepo;
     private final OngBrandingConfigRepository brandingRepo;
+    private final TenantProperties tenantProperties;
+    private final TransactionTemplate transactionTemplate;
 
     public DataSeeder(
             StaffMemberRepository staffRepo,
@@ -49,7 +61,9 @@ public class DataSeeder implements CommandLineRunner {
             QuotaSponsorContributionRepository contribRepo,
             MonthlyTransparencyReportRepository reportRepo,
             TelegramBotConfigRepository botRepo,
-            OngBrandingConfigRepository brandingRepo
+            OngBrandingConfigRepository brandingRepo,
+            TenantProperties tenantProperties,
+            PlatformTransactionManager transactionManager
     ) {
         this.staffRepo = staffRepo;
         this.accessRequestRepo = accessRequestRepo;
@@ -68,11 +82,28 @@ public class DataSeeder implements CommandLineRunner {
         this.reportRepo = reportRepo;
         this.botRepo = botRepo;
         this.brandingRepo = brandingRepo;
+        this.tenantProperties = tenantProperties;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @Override
-    @Transactional
     public void run(String... args) {
+        for (TenantProperties.TenantDefinition tenant : tenantProperties.getTenants()) {
+            try {
+                TenantContext.setTenantId(tenant.id());
+                transactionTemplate.executeWithoutResult(status -> seedCurrentTenant());
+            } catch (Exception ex) {
+                if (tenant.id().equals(tenantProperties.getDefaultTenantId())) {
+                    throw ex;
+                }
+                log.error("Falha ao executar seed inicial no tenant secundário '{}': {}", tenant.id(), ex.getMessage());
+            } finally {
+                TenantContext.clear();
+            }
+        }
+    }
+
+    private void seedCurrentTenant() {
         seedBranding();
         seedStaff();
         seedAnimalsAndFairPens();
@@ -121,7 +152,7 @@ public class DataSeeder implements CommandLineRunner {
         accessRequestRepo.flush();
         staffRepo.flush();
 
-        run();
+        seedCurrentTenant();
     }
 
     private void seedBranding() {

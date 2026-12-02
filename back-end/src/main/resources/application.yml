@@ -45,3 +45,14 @@ app:
     webhook-secret: ${APP_TELEGRAM_WEBHOOK_SECRET:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*,http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174}
+  tenants:
+    default-id: ${APP_TENANTS_DEFAULT_ID:ong1}
+    json: ${APP_TENANTS_JSON:}
+  storage:
+    r2:
+      enabled: ${APP_STORAGE_R2_ENABLED:false}
+      endpoint: ${APP_STORAGE_R2_ENDPOINT:}
+      access-key: ${APP_STORAGE_R2_ACCESS_KEY:}
+      secret-key: ${APP_STORAGE_R2_SECRET_KEY:}
+      bucket: ${APP_STORAGE_R2_BUCKET:}
+      public-url: ${APP_STORAGE_R2_PUBLIC_URL:}

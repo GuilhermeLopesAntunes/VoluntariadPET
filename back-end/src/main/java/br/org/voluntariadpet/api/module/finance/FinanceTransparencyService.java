@@ -1,6 +1,7 @@
 package br.org.voluntariadpet.api.module.finance;
 
 import br.org.voluntariadpet.api.config.MediaValidationUtil;
+import br.org.voluntariadpet.api.config.storage.MediaStorageService;
 import br.org.voluntariadpet.api.domain.entity.*;
 import br.org.voluntariadpet.api.domain.enums.ExpenseCategoryKey;
 import br.org.voluntariadpet.api.domain.enums.SponsorshipFrequency;
@@ -33,6 +34,7 @@ public class FinanceTransparencyService {
     private final TelegramBotConfigRepository botRepo;
     private final TelegramAuthorizedSenderRepository senderRepo;
     private final OngBrandingConfigRepository brandingRepo;
+    private final MediaStorageService mediaStorageService;
     private final String telegramWebhookSecret;
     private final boolean demoEnabled;
 
@@ -42,6 +44,7 @@ public class FinanceTransparencyService {
             TelegramBotConfigRepository botRepo,
             TelegramAuthorizedSenderRepository senderRepo,
             OngBrandingConfigRepository brandingRepo,
+            MediaStorageService mediaStorageService,
             @Value("${app.telegram.webhook-secret:}") String telegramWebhookSecret,
             @Value("${app.demo.enabled:false}") boolean demoEnabled
     ) {
@@ -50,6 +53,7 @@ public class FinanceTransparencyService {
         this.botRepo = botRepo;
         this.senderRepo = senderRepo;
         this.brandingRepo = brandingRepo;
+        this.mediaStorageService = mediaStorageService;
         this.telegramWebhookSecret = telegramWebhookSecret != null ? telegramWebhookSecret.trim() : "";
         this.demoEnabled = demoEnabled;
     }
@@ -402,6 +406,7 @@ public class FinanceTransparencyService {
             throw new IllegalArgumentException("Informe um valor de despesa maior que R$ 0,00.");
         }
         MediaValidationUtil.validateImageOrDataUrl(req.receiptPhoto(), "comprovante fiscal");
+        String storedReceiptPhoto = mediaStorageService.storeImageIfDataUrl(req.receiptPhoto(), "receipts");
 
         MonthlyTransparencyReport rep = resolveReportForMutation(req.monthId());
 
@@ -420,7 +425,7 @@ public class FinanceTransparencyService {
                 .destination(req.destination() == null || req.destination().isBlank() ? "Animais acolhidos pela ONG" : req.destination().trim())
                 .amount(req.amount())
                 .verifiedBy(req.verifiedBy() == null || req.verifiedBy().isBlank() ? "Coordenação · Equipe Financeira" : req.verifiedBy().trim())
-                .receiptPhotoUrl(req.receiptPhoto() != null && !req.receiptPhoto().isBlank() ? req.receiptPhoto() : null)
+                .receiptPhotoUrl(storedReceiptPhoto)
                 .receiptItems(req.receiptItems() == null || req.receiptItems().isEmpty()
                         ? List.of(req.title().trim() + " — R$ " + req.amount())
                         : req.receiptItems())
@@ -482,7 +487,7 @@ public class FinanceTransparencyService {
             exp.setAmount(req.amount());
         }
         if (req.receiptPhoto() != null) {
-            exp.setReceiptPhotoUrl(req.receiptPhoto().isBlank() ? null : req.receiptPhoto());
+            exp.setReceiptPhotoUrl(mediaStorageService.storeImageIfDataUrl(req.receiptPhoto(), "receipts"));
         }
         if (req.receiptItems() != null && !req.receiptItems().isEmpty()) {
             exp.setReceiptItems(new ArrayList<>(req.receiptItems()));

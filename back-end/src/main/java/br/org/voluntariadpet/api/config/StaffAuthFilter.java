@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.config;
 
+import br.org.voluntariadpet.api.config.tenant.TenantContext;
 import br.org.voluntariadpet.api.domain.entity.StaffMember;
 import br.org.voluntariadpet.api.domain.enums.StaffRole;
 import br.org.voluntariadpet.api.repository.StaffMemberRepository;
@@ -8,10 +9,13 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class StaffAuthFilter extends OncePerRequestFilter {
 
     private final StaffTokenService tokenService;
@@ -44,6 +48,11 @@ public class StaffAuthFilter extends OncePerRequestFilter {
         StaffTokenService.TokenClaims claims = tokenService.validateAndExtractClaims(token);
         if (claims == null) {
             writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "Acesso restrito à equipe. Faça login novamente.");
+            return;
+        }
+
+        if (!TenantContext.getTenantId().equals(claims.tenantId())) {
+            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "Token não pertence a esta organização. Faça login novamente.");
             return;
         }
 

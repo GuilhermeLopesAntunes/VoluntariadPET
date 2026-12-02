@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.controller;
 
+import br.org.voluntariadpet.api.config.tenant.TenantContext;
 import java.sql.Connection;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
@@ -25,6 +26,7 @@ public class HealthCheckController {
     public ResponseEntity<Map<String, Object>> checkHealth() {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("service", "voluntariadpet-api");
+        response.put("tenant", TenantContext.getTenantId());
         response.put("timestamp", OffsetDateTime.now().toString());
 
         try (Connection connection = dataSource.getConnection()) {

@@ -3,6 +3,8 @@ package br.org.voluntariadpet.api;
 import br.org.voluntariadpet.api.config.LoginRateLimiter;
 import br.org.voluntariadpet.api.config.MediaValidationUtil;
 import br.org.voluntariadpet.api.config.StaffTokenService;
+import br.org.voluntariadpet.api.config.tenant.TenantDataSourceConfig;
+import br.org.voluntariadpet.api.config.tenant.TenantProperties;
 import br.org.voluntariadpet.api.domain.entity.ExpenseRecord;
 import br.org.voluntariadpet.api.domain.entity.IncomeRecord;
 import br.org.voluntariadpet.api.domain.entity.MonthlyTransparencyReport;
@@ -12,6 +14,7 @@ import br.org.voluntariadpet.api.domain.enums.StaffRole;
 import br.org.voluntariadpet.api.module.finance.FinanceTransparencyService;
 import br.org.voluntariadpet.api.module.finance.PixBrCodeGenerator;
 import br.org.voluntariadpet.api.module.postadoption.PostAdoptionService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -96,20 +99,56 @@ class VoluntariadPetDomainTest {
     }
 
     @Test
-    void shouldIssueAndValidateStatelessStaffBearerTokenWithVersionClaims() {
+    void shouldIssueAndValidateStatelessStaffBearerTokenWithVersionAndTenantClaims() {
         Assertions.assertThrows(IllegalStateException.class, () -> new StaffTokenService("short-secret"));
 
         StaffTokenService tokenService = new StaffTokenService(TEST_SECRET);
-        String token = tokenService.issueToken("staff-admin", 2);
+        String token = tokenService.issueToken("staff-admin", 2, "ong2");
 
         Assertions.assertNotNull(token);
         StaffTokenService.TokenClaims claims = tokenService.validateAndExtractClaims(token);
         Assertions.assertNotNull(claims);
         Assertions.assertEquals("staff-admin", claims.staffId());
         Assertions.assertEquals(2, claims.tokenVersion());
+        Assertions.assertEquals("ong2", claims.tenantId());
 
         Assertions.assertNull(tokenService.validateAndExtractClaims(token + "tampered"));
         Assertions.assertNull(tokenService.validateAndExtractClaims("invalid-token"));
+    }
+
+    @Test
+    void shouldReplaceDatabaseNameInJdbcUrlPreservingHostPortAndQueryParams() {
+        String aivenUrl = "jdbc:mysql://mysql-host.aivencloud.com:25060/defaultdb?sslMode=REQUIRED&serverTimezone=America/Sao_Paulo";
+        Assertions.assertEquals(
+                "jdbc:mysql://mysql-host.aivencloud.com:25060/db_ong2?sslMode=REQUIRED&serverTimezone=America/Sao_Paulo",
+                TenantDataSourceConfig.replaceDatabaseInJdbcUrl(aivenUrl, "db_ong2")
+        );
+
+        String localNoQuery = "jdbc:mysql://localhost:3306/voluntariadpet_db";
+        Assertions.assertEquals(
+                "jdbc:mysql://localhost:3306/voluntariadpet_ong2",
+                TenantDataSourceConfig.replaceDatabaseInJdbcUrl(localNoQuery, "voluntariadpet_ong2")
+        );
+    }
+
+    @Test
+    void shouldResolveTenantByHeaderOriginHostAndFallback() {
+        String tenantsJson = "["
+                + "{\"id\":\"ong1\",\"database\":\"db_ong1\",\"hosts\":[\"ong1.pages.dev\",\"localhost\"]},"
+                + "{\"id\":\"ong2\",\"database\":\"db_ong2\",\"hosts\":[\"ong2.pages.dev\",\"ong2.localhost\"]}"
+                + "]";
+        TenantProperties props = new TenantProperties(
+                tenantsJson,
+                "ong1",
+                "jdbc:mysql://localhost:3306/db_ong1",
+                new ObjectMapper()
+        );
+        props.init();
+
+        Assertions.assertEquals("ong2", props.resolveTenantId("localhost:8080", "https://ong1.pages.dev", "ong2"));
+        Assertions.assertEquals("ong2", props.resolveTenantId("api.example.com", "https://ong2.pages.dev", null));
+        Assertions.assertEquals("ong2", props.resolveTenantId("ong2.localhost:8080", null, null));
+        Assertions.assertEquals("ong1", props.resolveTenantId("desconhecido.org", "https://outro.com", "inexistente"));
     }
 
     @Test

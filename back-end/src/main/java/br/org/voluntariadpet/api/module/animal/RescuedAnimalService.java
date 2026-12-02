@@ -1,6 +1,7 @@
 package br.org.voluntariadpet.api.module.animal;
 
 import br.org.voluntariadpet.api.config.MediaValidationUtil;
+import br.org.voluntariadpet.api.config.storage.MediaStorageService;
 import br.org.voluntariadpet.api.domain.entity.RescuedAnimal;
 import br.org.voluntariadpet.api.domain.enums.AnimalSex;
 import br.org.voluntariadpet.api.domain.enums.AnimalSize;
@@ -33,6 +34,7 @@ public class RescuedAnimalService {
     private final AdoptionRecordRepository adoptionRepo;
     private final PetCheckInRepository checkInRepo;
     private final PreReturnSosAlertRepository sosRepo;
+    private final MediaStorageService mediaStorageService;
 
     public RescuedAnimalService(
             RescuedAnimalRepository animalRepo,
@@ -41,7 +43,8 @@ public class RescuedAnimalService {
             FosterHomeRepository homeRepo,
             AdoptionRecordRepository adoptionRepo,
             PetCheckInRepository checkInRepo,
-            PreReturnSosAlertRepository sosRepo
+            PreReturnSosAlertRepository sosRepo,
+            MediaStorageService mediaStorageService
     ) {
         this.animalRepo = animalRepo;
         this.penAnimalRepo = penAnimalRepo;
@@ -50,6 +53,7 @@ public class RescuedAnimalService {
         this.adoptionRepo = adoptionRepo;
         this.checkInRepo = checkInRepo;
         this.sosRepo = sosRepo;
+        this.mediaStorageService = mediaStorageService;
     }
 
     @Transactional(readOnly = true)
@@ -104,7 +108,7 @@ public class RescuedAnimalService {
             pet.setWeight(req.weight().trim());
         }
         if (req.photo() != null) {
-            pet.setPhotoUrl(req.photo().isBlank() ? null : req.photo());
+            pet.setPhotoUrl(mediaStorageService.storeImageIfDataUrl(req.photo(), "animals"));
         }
         if (req.story() != null) {
             pet.setStory(req.story().trim());
@@ -175,6 +179,7 @@ public class RescuedAnimalService {
         if (req.photo() != null && !req.photo().isBlank()) {
             MediaValidationUtil.validateImageOrDataUrl(req.photo(), "foto do animal");
         }
+        String storedPhotoUrl = mediaStorageService.storeImageIfDataUrl(req.photo(), "animals");
         RescuedAnimal pet = RescuedAnimal.builder()
                 .id(null)
                 .name(req.name().trim())
@@ -182,7 +187,7 @@ public class RescuedAnimalService {
                 .sex(parseSex(req.sex()))
                 .size(parseSize(req.size()))
                 .weight(req.weight() == null ? "" : req.weight().trim())
-                .photoUrl(req.photo() != null && !req.photo().isBlank() ? req.photo() : null)
+                .photoUrl(storedPhotoUrl)
                 .story(req.story() == null ? "" : req.story().trim())
                 .healthChecklist(req.healthChecklist() == null ? List.of() : req.healthChecklist())
                 .status(AnimalStatus.ACOLHIDO_LT)

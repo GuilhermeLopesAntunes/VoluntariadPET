@@ -1,6 +1,7 @@
 package br.org.voluntariadpet.api.module.postadoption;
 
 import br.org.voluntariadpet.api.config.MediaValidationUtil;
+import br.org.voluntariadpet.api.config.storage.MediaStorageService;
 import br.org.voluntariadpet.api.domain.entity.AdoptionJourneyPhase;
 import br.org.voluntariadpet.api.domain.entity.AdoptionRecord;
 import br.org.voluntariadpet.api.domain.entity.PetCheckIn;
@@ -43,6 +44,7 @@ public class PostAdoptionService {
     private final RescuedAnimalRepository rescuedAnimalRepository;
     private final AdoptionRecordRepository adoptionRecordRepository;
     private final StaffMemberRepository staffMemberRepository;
+    private final MediaStorageService mediaStorageService;
 
     @Transactional(readOnly = true)
     public List<JourneyPhaseResponse> listJourneyPhases() {
@@ -70,6 +72,7 @@ public class PostAdoptionService {
         }
 
         MediaValidationUtil.validateImageOrDataUrl(req.photo(), "foto do check-in");
+        String storedPhotoUrl = mediaStorageService.storeImageIfDataUrl(req.photo(), "checkins");
 
         RescuedAnimal animal = null;
         AdoptionRecord adoptionRecord = null;
@@ -100,7 +103,7 @@ public class PostAdoptionService {
                 .statusBadge(statusBadge)
                 .isAttentionRequired(req.isAttention())
                 .highlights(highlights)
-                .photoUrl(req.photo() != null && !req.photo().isBlank() ? req.photo() : null)
+                .photoUrl(storedPhotoUrl)
                 .note(req.note() != null ? req.note().trim() : "")
                 .sentAt(now)
                 .sentAtLabel("Agora mesmo")

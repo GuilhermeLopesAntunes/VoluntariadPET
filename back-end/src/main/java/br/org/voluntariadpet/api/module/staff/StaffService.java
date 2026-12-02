@@ -3,6 +3,8 @@ package br.org.voluntariadpet.api.module.staff;
 import br.org.voluntariadpet.api.config.LoginRateLimiter;
 import br.org.voluntariadpet.api.config.MediaValidationUtil;
 import br.org.voluntariadpet.api.config.StaffTokenService;
+import br.org.voluntariadpet.api.config.storage.MediaStorageService;
+import br.org.voluntariadpet.api.config.tenant.TenantContext;
 import br.org.voluntariadpet.api.domain.entity.ExpenseRecord;
 import br.org.voluntariadpet.api.domain.entity.OngBrandingConfig;
 import br.org.voluntariadpet.api.domain.entity.PreReturnSosAlert;
@@ -46,6 +48,7 @@ public class StaffService {
     private final PreReturnSosAlertRepository sosRepo;
     private final StaffTokenService tokenService;
     private final LoginRateLimiter loginRateLimiter;
+    private final MediaStorageService mediaStorageService;
 
     public StaffService(
             StaffMemberRepository staffRepo,
@@ -54,7 +57,8 @@ public class StaffService {
             ExpenseRecordRepository expenseRepo,
             PreReturnSosAlertRepository sosRepo,
             StaffTokenService tokenService,
-            LoginRateLimiter loginRateLimiter
+            LoginRateLimiter loginRateLimiter,
+            MediaStorageService mediaStorageService
     ) {
         this.staffRepo = staffRepo;
         this.requestRepo = requestRepo;
@@ -63,6 +67,7 @@ public class StaffService {
         this.sosRepo = sosRepo;
         this.tokenService = tokenService;
         this.loginRateLimiter = loginRateLimiter;
+        this.mediaStorageService = mediaStorageService;
     }
 
     @Transactional(readOnly = true)
@@ -79,7 +84,8 @@ public class StaffService {
             throw new IllegalArgumentException("Informe um número de WhatsApp válido com DDD.");
         }
 
-        String rateKey = (clientIp == null || clientIp.isBlank() ? "unknown" : clientIp.trim()) + "|" + targetDigits;
+        String tenantId = TenantContext.getTenantId();
+        String rateKey = tenantId + "|" + (clientIp == null || clientIp.isBlank() ? "unknown" : clientIp.trim()) + "|" + targetDigits;
         loginRateLimiter.checkAllowed(rateKey);
 
         StaffMember member = findMemberByPhoneDigits(ddi, phone, targetDigits).orElse(null);
@@ -105,7 +111,7 @@ public class StaffService {
 
         loginRateLimiter.recordSuccess(rateKey);
         int tokenVersion = member.getTokenVersion() <= 0 ? 1 : member.getTokenVersion();
-        String token = tokenService.issueToken(member.getId(), tokenVersion);
+        String token = tokenService.issueToken(member.getId(), tokenVersion, tenantId);
         StaffRole systemRole = member.getSystemRole() != null ? member.getSystemRole() : StaffRole.VOLUNTEER;
 
         return new LoginResponse(
@@ -398,7 +404,10 @@ public class StaffService {
             MediaValidationUtil.validateImageOrDataUrl(req.photoUrl(), "foto de perfil");
         }
 
-        member.updateProfile(req.name(), req.roles(), req.photoUrl());
+        String storedPhotoUrl = req.photoUrl() != null
+                ? mediaStorageService.storeImageIfDataUrl(req.photoUrl(), "staff")
+                : null;
+        member.updateProfile(req.name(), req.roles(), storedPhotoUrl);
         StaffMember saved = staffRepo.save(member);
         return toProfileResponse(saved);
     }
@@ -445,7 +454,8 @@ public class StaffService {
         if (req.iconName() != null && !req.iconName().isBlank()) {
             cfg.setIconName(req.iconName().trim());
         }
-        cfg.setCustomLogoUrl(req.customLogoUrl() != null && !req.customLogoUrl().isBlank() ? req.customLogoUrl().trim() : null);
+        String storedLogoUrl = mediaStorageService.storeImageIfDataUrl(req.customLogoUrl(), "branding");
+        cfg.setCustomLogoUrl(storedLogoUrl);
         if (req.heroTitle() != null && !req.heroTitle().isBlank()) {
             cfg.setHeroTitle(req.heroTitle().trim());
         }

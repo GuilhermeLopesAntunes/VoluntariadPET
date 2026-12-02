@@ -1,6 +1,7 @@
 package br.org.voluntariadpet.api.module.fair;
 
 import br.org.voluntariadpet.api.config.MediaValidationUtil;
+import br.org.voluntariadpet.api.config.storage.MediaStorageService;
 import br.org.voluntariadpet.api.domain.entity.AdoptionRecord;
 import br.org.voluntariadpet.api.domain.entity.AdoptionTerm;
 import br.org.voluntariadpet.api.domain.entity.FairPen;
@@ -64,6 +65,7 @@ public class FairAdoptionService {
     private final AdoptionRecordRepository adoptionRecordRepository;
     private final AdoptionTermRepository adoptionTermRepository;
     private final StaffMemberRepository staffMemberRepository;
+    private final MediaStorageService mediaStorageService;
 
     @Transactional(readOnly = true)
     public List<FairPenResponse> listFairPens() {
@@ -339,6 +341,7 @@ public class FairAdoptionService {
         }
 
         MediaValidationUtil.validateImageOrDataUrl(req.signatureDataUrl(), "assinatura digital");
+        String storedSignatureUrl = mediaStorageService.storeImageIfDataUrl(req.signatureDataUrl(), "signatures");
 
         RescuedAnimal animal = rescuedAnimalRepository.findById(req.animalId().trim())
                 .orElseThrow(() -> new ResponseStatusException(
@@ -434,7 +437,7 @@ public class FairAdoptionService {
                 .adopterAddress(adopterAddress)
                 .staffResponsibleName(staffResponsibleName)
                 .acceptedClauses(true)
-                .signatureDataUrl(req.signatureDataUrl())
+                .signatureDataUrl(storedSignatureUrl)
                 .verificationHash(verificationHash)
                 .healthSummarySnapshot(healthSummary)
                 .signedAt(now)

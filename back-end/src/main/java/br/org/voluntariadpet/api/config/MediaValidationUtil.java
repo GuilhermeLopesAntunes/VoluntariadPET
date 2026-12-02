@@ -21,6 +21,10 @@ public final class MediaValidationUtil {
     private MediaValidationUtil() {
     }
 
+    public static void validateImageOrNull(String value) {
+        validateImageOrDataUrl(value, "imagem");
+    }
+
     public static void validateImageOrDataUrl(String value, String fieldLabel) {
         if (value == null || value.isBlank()) {
             return;

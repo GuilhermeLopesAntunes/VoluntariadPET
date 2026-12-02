@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.config;
 
+import br.org.voluntariadpet.api.config.tenant.TenantContext;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -21,7 +22,7 @@ public class StaffTokenService {
 
     private final String authSecret;
 
-    public record TokenClaims(String staffId, int tokenVersion) {
+    public record TokenClaims(String staffId, int tokenVersion, String tenantId) {
     }
 
     @Autowired
@@ -87,9 +88,16 @@ public class StaffTokenService {
     }
 
     public String issueToken(String staffId, int tokenVersion) {
+        return issueToken(staffId, tokenVersion, TenantContext.getTenantId());
+    }
+
+    public String issueToken(String staffId, int tokenVersion, String tenantId) {
+        String effectiveTenant = (tenantId == null || tenantId.isBlank())
+                ? TenantContext.DEFAULT_TENANT
+                : tenantId.trim().toLowerCase();
         long exp = Instant.now().getEpochSecond() + TOKEN_TTL_SECONDS;
         String body = Base64.getUrlEncoder().withoutPadding().encodeToString(
-                (staffId + "|" + tokenVersion + "|" + exp).getBytes(StandardCharsets.UTF_8)
+                (staffId + "|" + tokenVersion + "|" + effectiveTenant + "|" + exp).getBytes(StandardCharsets.UTF_8)
         );
         return body + "." + sign(body);
     }
@@ -112,16 +120,19 @@ public class StaffTokenService {
         try {
             String decoded = new String(Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8);
             String[] fields = decoded.split("\\|");
-            if (fields.length < 3) {
+            if (fields.length < 4) {
                 return null;
             }
             String staffId = fields[0];
             int tokenVersion = Integer.parseInt(fields[1]);
-            long exp = Long.parseLong(fields[2]);
-            if (staffId == null || staffId.isBlank() || Instant.now().getEpochSecond() > exp) {
+            String tenantId = fields[2];
+            long exp = Long.parseLong(fields[3]);
+            if (staffId == null || staffId.isBlank()
+                    || tenantId == null || tenantId.isBlank()
+                    || Instant.now().getEpochSecond() > exp) {
                 return null;
             }
-            return new TokenClaims(staffId, tokenVersion);
+            return new TokenClaims(staffId, tokenVersion, tenantId);
         } catch (Exception ex) {
             return null;
         }
