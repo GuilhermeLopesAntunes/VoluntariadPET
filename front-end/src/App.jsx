@@ -24,7 +24,12 @@ import { ToastBanner } from './components/ToastBanner'
 import { DEFAULT_BRANDING_CONFIG } from './data/brandingData'
 import { INITIAL_STAFF_PROFILE } from './data/staffMenuData'
 import { INITIAL_RESCUED_ANIMALS } from './data/fosterHomesData'
-import { api, setUnauthorizedHandler } from './services/api'
+import {
+  api,
+  getAuthSessionStorageKey,
+  getViewSessionStorageKey,
+  setUnauthorizedHandler,
+} from './services/api'
 import { applyBrandColor, applySiteFavicon } from './theme'
 
 const LEGACY_STORAGE_KEYS = [
@@ -54,8 +59,8 @@ const LOCAL_PHOTO_BY_ANIMAL_ID = new Map(
   INITIAL_RESCUED_ANIMALS.map((a) => [a.id, a.photo]),
 )
 
-const SESSION_STORAGE_AUTH_KEY = 'voluntariadpet_auth_session'
-const SESSION_STORAGE_VIEW_KEY = 'voluntariadpet_active_view'
+const SESSION_STORAGE_AUTH_KEY = getAuthSessionStorageKey()
+const SESSION_STORAGE_VIEW_KEY = getViewSessionStorageKey()
 
 function hydratePhoto(record) {
   if (!record) return record

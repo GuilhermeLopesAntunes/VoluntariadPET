@@ -1,7 +1,46 @@
 // Cliente HTTP centralizado para comunicação com a API Spring Boot + MySQL
 
 const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_URL || ''
-const SESSION_STORAGE_AUTH_KEY = 'voluntariadpet_auth_session'
+const ENV_TENANT_ID = (import.meta.env.VITE_TENANT_ID || '').trim().toLowerCase()
+const SESSION_STORAGE_TENANT_KEY = 'voluntariadpet_active_tenant'
+
+export function resolveActiveTenantId() {
+  if (typeof window !== 'undefined') {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const fromUrl = (params.get('ong') || params.get('tenant') || '')
+        .trim()
+        .toLowerCase()
+      if (fromUrl && /^[a-z0-9_-]{2,32}$/.test(fromUrl)) {
+        window.sessionStorage.setItem(SESSION_STORAGE_TENANT_KEY, fromUrl)
+        return fromUrl
+      }
+      const fromSession = (
+        window.sessionStorage.getItem(SESSION_STORAGE_TENANT_KEY) || ''
+      )
+        .trim()
+        .toLowerCase()
+      if (fromSession) return fromSession
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return ENV_TENANT_ID || ''
+}
+
+export function getAuthSessionStorageKey() {
+  const tenant = resolveActiveTenantId()
+  return tenant
+    ? `voluntariadpet_auth_session_${tenant}`
+    : 'voluntariadpet_auth_session'
+}
+
+export function getViewSessionStorageKey() {
+  const tenant = resolveActiveTenantId()
+  return tenant
+    ? `voluntariadpet_active_view_${tenant}`
+    : 'voluntariadpet_active_view'
+}
 
 let unauthorizedHandler = null
 
@@ -12,7 +51,7 @@ export function setUnauthorizedHandler(fn) {
 function getStoredAuthToken() {
   if (typeof window === 'undefined') return null
   try {
-    const raw = window.sessionStorage.getItem(SESSION_STORAGE_AUTH_KEY)
+    const raw = window.sessionStorage.getItem(getAuthSessionStorageKey())
     if (!raw) return null
     const parsed = JSON.parse(raw)
     return parsed?.token || null
@@ -31,8 +70,10 @@ async function requestJson(path, options = {}) {
         : `/${path}`
 
   const token = getStoredAuthToken()
+  const tenantId = resolveActiveTenantId()
   const headers = {
     'Content-Type': 'application/json',
+    ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
   }
