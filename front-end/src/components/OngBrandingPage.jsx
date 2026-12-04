@@ -340,7 +340,6 @@ export function OngBrandingPage({
 
               <div className="grid grid-cols-3 gap-2">
                 {BRAND_ICON_OPTIONS.map((opt) => {
-                  const IconComp = BRAND_ICON_MAP[opt.id] || PawPrint
                   const active = !customLogoUrl && iconName === opt.id
                   return (
                     <button
@@ -362,7 +361,7 @@ export function OngBrandingPage({
                           : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
                       }`}
                     >
-                      <IconComp className="h-5 w-5" aria-hidden="true" />
+                      <BrandLogoIcon iconName={opt.id} className="h-5 w-5" />
                       <span>{opt.label}</span>
                     </button>
                   )

@@ -1,4 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom'
 import { ArrowLeft, PawPrint } from 'lucide-react'
 import { Header } from './components/Header'
 import { HeroSection } from './components/HeroSection'
@@ -27,7 +35,6 @@ import { INITIAL_RESCUED_ANIMALS } from './data/fosterHomesData'
 import {
   api,
   getAuthSessionStorageKey,
-  getViewSessionStorageKey,
   setUnauthorizedHandler,
 } from './services/api'
 import { applyBrandColor, applySiteFavicon } from './theme'
@@ -55,12 +62,29 @@ const STAFF_ONLY_VIEWS = new Set([
   'ong-branding',
 ])
 
+const VIEW_PATHS = {
+  home: '/',
+  'public-adoption-catalog': '/adocao',
+  'become-foster': '/lar-temporario',
+  'sponsorship-quotas': '/apadrinhar',
+  accountability: '/transparencia',
+  'adoption-journey': '/pos-adocao',
+  'staff-login': '/equipe/login',
+  'staff-menu': '/equipe',
+  'register-animal': '/equipe/animais',
+  'foster-homes': '/equipe/lares',
+  'fair-qr': '/equipe/feira-qr',
+  'post-adoption-alerts': '/equipe/alertas',
+  'launch-expense': '/equipe/despesas',
+  'telegram-bot-config': '/equipe/telegram',
+  'ong-branding': '/equipe/personalizar',
+}
+
 const LOCAL_PHOTO_BY_ANIMAL_ID = new Map(
   INITIAL_RESCUED_ANIMALS.map((a) => [a.id, a.photo]),
 )
 
 const SESSION_STORAGE_AUTH_KEY = getAuthSessionStorageKey()
-const SESSION_STORAGE_VIEW_KEY = getViewSessionStorageKey()
 
 function hydratePhoto(record) {
   if (!record) return record
@@ -126,26 +150,134 @@ function persistAuthSession(sessionData) {
   }
 }
 
-function loadActiveView(initialBaiaNumber, hasSession) {
-  if (initialBaiaNumber) return 'public-scanned-pen'
-  if (typeof window === 'undefined') return 'home'
-  try {
-    const savedView = window.sessionStorage.getItem(SESSION_STORAGE_VIEW_KEY)
-    if (!savedView) return 'home'
-    if (STAFF_ONLY_VIEWS.has(savedView) && !hasSession) {
-      return 'staff-login'
-    }
-    return savedView
-  } catch {
-    return 'home'
-  }
-}
+function FairPenRouteView({
+  branding,
+  onBack,
+  onOpenCatalog,
+  onAdoptAnimal,
+  onOpenAdoptionJourney,
+}) {
+  const { baiaNumber } = useParams()
+  const decodedBaia = baiaNumber ? decodeURIComponent(baiaNumber).trim() : ''
+  const [scannedPenState, setScannedPenState] = useState({
+    loading: Boolean(decodedBaia),
+    pen: null,
+    notFound: !decodedBaia,
+  })
 
-function getInitialBaiaFromUrl() {
-  if (typeof window === 'undefined') return null
-  const params = new URLSearchParams(window.location.search)
-  const baiaParam = params.get('baia')
-  return baiaParam ? baiaParam.trim() : null
+  useEffect(() => {
+    if (!decodedBaia) return
+    let cancelled = false
+
+    api
+      .getFairPenByNumber(decodedBaia)
+      .then((pen) => {
+        if (cancelled) return
+        if (pen?.id) {
+          setScannedPenState({
+            loading: false,
+            pen: { ...pen, animals: (pen.animals ?? []).map(hydratePhoto) },
+            notFound: false,
+          })
+        } else {
+          setScannedPenState({ loading: false, pen: null, notFound: true })
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setScannedPenState({ loading: false, pen: null, notFound: true })
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [decodedBaia])
+
+  async function handleAdoptFromPen(pen, penAnimal, adopterInfo) {
+    const protocol = await onAdoptAnimal(pen, penAnimal, adopterInfo)
+    const canonicalAnimalId = penAnimal.animalId || penAnimal.id
+    setScannedPenState((prev) =>
+      prev.pen
+        ? {
+            ...prev,
+            pen: {
+              ...prev.pen,
+              animals: (prev.pen.animals ?? []).filter(
+                (item) =>
+                  item.id !== penAnimal.id &&
+                  item.id !== penAnimal.penAnimalId &&
+                  item.animalId !== canonicalAnimalId,
+              ),
+            },
+          }
+        : prev,
+    )
+    return protocol
+  }
+
+  if (scannedPenState.loading) {
+    return (
+      <div className="mx-auto flow-root min-h-dvh max-w-md">
+        <div className="mx-[16px] my-[24px] flex min-h-[60dvh] flex-col items-center justify-center gap-3 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+            <PawPrint className="h-6 w-6 animate-pulse" aria-hidden="true" />
+          </span>
+          <p className="text-sm font-bold text-stone-800">
+            Carregando Cercadinho #{decodedBaia}...
+          </p>
+          <p className="text-xs text-stone-500">
+            Buscando animais disponíveis na feira em tempo real.
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  if (scannedPenState.notFound || !scannedPenState.pen) {
+    return (
+      <div className="mx-auto flow-root min-h-dvh max-w-md">
+        <div className="mx-[16px] my-[24px] space-y-5">
+          <header className="flex h-10 items-center">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-2xs hover:bg-stone-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              <ArrowLeft className="h-4 w-4 text-brand" aria-hidden="true" />
+              <span>Voltar ao início</span>
+            </button>
+          </header>
+          <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-2xs">
+            <h1 className="text-lg font-extrabold text-stone-900">
+              Cercadinho #{decodedBaia} não encontrado
+            </h1>
+            <p className="text-sm text-stone-600">
+              Este QR Code pode pertencer a uma baia encerrada ou inexistente
+              nesta feira. Veja todos os animais disponíveis no catálogo.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              className="w-full rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              Ver catálogo completo de adoção
+            </button>
+          </section>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <FairPenScannedPage
+      pen={scannedPenState.pen}
+      branding={branding}
+      onBack={onBack}
+      onAdoptAnimal={handleAdoptFromPen}
+      onOpenAdoptionJourney={onOpenAdoptionJourney}
+    />
+  )
 }
 
 async function fetchPublicSnapshot() {
@@ -173,13 +305,11 @@ async function fetchStaffSnapshot() {
 }
 
 function App() {
-  const initialBaiaNumber = getInitialBaiaFromUrl()
+  const navigate = useNavigate()
+  const location = useLocation()
 
   const [staffSession, setStaffSession] = useState(() => loadAuthSession())
-  const [activeView, setActiveView] = useState(() =>
-    loadActiveView(initialBaiaNumber, Boolean(loadAuthSession())),
-  )
-  const [activeTab, setActiveTab] = useState('inicio')
+  const [homeTab, setHomeTab] = useState('inicio')
   const [isInitialLoading, setIsInitialLoading] = useState(true)
   const [toast, setToast] = useState(null)
 
@@ -206,14 +336,6 @@ function App() {
   const [transparencyReports, setTransparencyReports] = useState([])
   const [branding, setBranding] = useState(DEFAULT_BRANDING_CONFIG)
 
-  const [publicScannedPenNumber, setPublicScannedPenNumber] = useState(
-    initialBaiaNumber,
-  )
-  const [scannedPenState, setScannedPenState] = useState({
-    loading: Boolean(initialBaiaNumber),
-    pen: null,
-    notFound: false,
-  })
   const [catalogInitialAnimalId, setCatalogInitialAnimalId] = useState(null)
   const [accountabilityReturnView, setAccountabilityReturnView] =
     useState('home')
@@ -221,8 +343,13 @@ function App() {
   const [journeyPetName, setJourneyPetName] = useState('')
   const [sponsorshipReturnView, setSponsorshipReturnView] = useState('home')
 
-  const isPopStateNavigation = useRef(false)
   const toastTimerRef = useRef(null)
+
+  const activeTab = useMemo(() => {
+    if (location.pathname.startsWith('/adocao')) return 'adotar'
+    if (location.pathname.startsWith('/transparencia')) return 'transparencia'
+    return homeTab
+  }, [location.pathname, homeTab])
 
   const showToast = useCallback((message, type = 'success') => {
     if (!message) return
@@ -331,19 +458,14 @@ function App() {
       setAdoptedPets([])
       setSosAlerts([])
       setRecentChecks([])
-      try {
-        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, 'staff-login')
-      } catch {
-        // ignore
-      }
-      setActiveView('staff-login')
+      navigate('/equipe/login', { replace: true })
       showToast(
         msg || 'Sua sessão expirou ou foi encerrada. Faça login novamente.',
         'error',
       )
     })
     return () => setUnauthorizedHandler(null)
-  }, [showToast])
+  }, [navigate, showToast])
 
   // Carga inicial: limpa localStorage legado e carrega dados públicos (+ equipe se autenticado)
   useEffect(() => {
@@ -381,90 +503,32 @@ function App() {
     }
   }, [applyPublicSnapshot, applyStaffSnapshot])
 
-  // Carregamento dedicado para deep-link /?baia=XX
+  // Redirecionamento compatível para QR Codes legados /?baia=XX -> /feira/baia/XX
   useEffect(() => {
-    if (activeView !== 'public-scanned-pen' || !publicScannedPenNumber) return
-    let cancelled = false
-
-    api
-      .getFairPenByNumber(publicScannedPenNumber)
-      .then((pen) => {
-        if (cancelled) return
-        if (pen?.id) {
-          setScannedPenState({
-            loading: false,
-            pen: { ...pen, animals: (pen.animals ?? []).map(hydratePhoto) },
-            notFound: false,
-          })
-        } else {
-          setScannedPenState({ loading: false, pen: null, notFound: true })
-        }
+    if (location.pathname !== '/') return
+    const params = new URLSearchParams(location.search)
+    const baiaParam = params.get('baia')?.trim()
+    if (baiaParam) {
+      navigate(`/feira/baia/${encodeURIComponent(baiaParam)}`, {
+        replace: true,
       })
-      .catch(() => {
-        if (!cancelled) {
-          setScannedPenState({ loading: false, pen: null, notFound: true })
-        }
-      })
-
-    return () => {
-      cancelled = true
     }
-  }, [activeView, publicScannedPenNumber])
+  }, [location.pathname, location.search, navigate])
 
-  // Botão Voltar do navegador/celular com guarda estrita de autenticação
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-
-    const initialView = loadActiveView(
-      getInitialBaiaFromUrl(),
-      Boolean(loadAuthSession()?.token),
-    )
-    window.history.replaceState({ view: initialView }, '')
-
-    function handlePopState(event) {
-      const requestedView = event.state?.view || 'home'
-      const hasValidSession = Boolean(loadAuthSession()?.token)
-      const targetView =
-        STAFF_ONLY_VIEWS.has(requestedView) && !hasValidSession
+  const navigateToView = useCallback(
+    (nextView, { replace = false } = {}) => {
+      const guardedView =
+        STAFF_ONLY_VIEWS.has(nextView) && !staffSession?.token
           ? 'staff-login'
-          : requestedView
-
-      isPopStateNavigation.current = true
-      setActiveView(targetView)
-      try {
-        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, targetView)
-      } catch {
-        // ignore
+          : nextView
+      const targetPath = VIEW_PATHS[guardedView] || '/'
+      if (location.pathname !== targetPath) {
+        navigate(targetPath, { replace })
       }
-      if (targetView === 'home') {
-        setActiveTab('inicio')
-      }
-    }
-
-    window.addEventListener('popstate', handlePopState)
-    return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
-
-  function navigateToView(nextView) {
-    const guardedView =
-      STAFF_ONLY_VIEWS.has(nextView) && !staffSession?.token
-        ? 'staff-login'
-        : nextView
-
-    if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, guardedView)
-      } catch {
-        // ignore
-      }
-      if (!isPopStateNavigation.current && guardedView !== activeView) {
-        window.history.pushState({ view: guardedView }, '')
-      }
-    }
-    isPopStateNavigation.current = false
-    setActiveView(guardedView)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
+    [location.pathname, navigate, staffSession?.token],
+  )
 
   async function handleResetDemoData() {
     try {
@@ -585,10 +649,9 @@ function App() {
   }
 
   function handleTabChange(tabId) {
-    setActiveTab(tabId)
-
     if (tabId === 'inicio') {
-      if (activeView !== 'home') {
+      setHomeTab('inicio')
+      if (location.pathname !== '/') {
         navigateToView('home')
       } else {
         window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -596,7 +659,8 @@ function App() {
     } else if (tabId === 'adotar') {
       handleOpenCatalog(null)
     } else if (tabId === 'ajudar') {
-      if (activeView !== 'home') {
+      setHomeTab('ajudar')
+      if (location.pathname !== '/') {
         navigateToView('home')
       }
       setTimeout(() => scrollToSection('ajudar'), 60)
@@ -621,7 +685,8 @@ function App() {
         photo: sessionData.photo ?? null,
       })
     }
-    navigateToView('staff-menu')
+    navigate('/equipe', { replace: true })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
     const staffSnap = await fetchStaffSnapshot()
     applyStaffSnapshot(staffSnap)
   }
@@ -668,16 +733,8 @@ function App() {
     setAdoptedPets([])
     setSosAlerts([])
     setRecentChecks([])
-    if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage.setItem(SESSION_STORAGE_VIEW_KEY, 'home')
-      } catch {
-        // ignore
-      }
-      window.history.replaceState({ view: 'home' }, '')
-    }
-    setActiveView('home')
-    setActiveTab('inicio')
+    setHomeTab('inicio')
+    navigate('/', { replace: true })
   }
 
   function handleOpenAccountability(returnView = 'home') {
@@ -688,7 +745,7 @@ function App() {
   function handleBackFromAccountability() {
     navigateToView(accountabilityReturnView)
     if (accountabilityReturnView === 'home') {
-      setActiveTab('inicio')
+      setHomeTab('inicio')
     }
   }
 
@@ -701,7 +758,7 @@ function App() {
   function handleBackFromAdoptionJourney() {
     navigateToView(journeyReturnView)
     if (journeyReturnView === 'home') {
-      setActiveTab('inicio')
+      setHomeTab('inicio')
     }
   }
 
@@ -825,7 +882,7 @@ function App() {
   function handleBackFromSponsorshipQuotas() {
     navigateToView(sponsorshipReturnView)
     if (sponsorshipReturnView === 'home') {
-      setActiveTab('inicio')
+      setHomeTab('inicio')
     }
   }
 
@@ -1235,7 +1292,7 @@ function App() {
       const hydratedAdoption = hydratePhoto(savedAdoption)
       setAdoptedPets((prev) => [hydratedAdoption, ...prev])
 
-      // Remover animal adotado de rescuedAnimals, fairPens, scannedPenState e fosterHomes
+      // Remover animal adotado de rescuedAnimals, fairPens e fosterHomes
       setRescuedAnimals((prev) =>
         prev.filter((a) => a.id !== canonicalAnimalId),
       )
@@ -1249,22 +1306,6 @@ function App() {
               item.animalId !== canonicalAnimalId,
           ),
         })),
-      )
-      setScannedPenState((prev) =>
-        prev.pen
-          ? {
-              ...prev,
-              pen: {
-                ...prev.pen,
-                animals: (prev.pen.animals ?? []).filter(
-                  (item) =>
-                    item.id !== animalRecord.id &&
-                    item.id !== animalRecord.penAnimalId &&
-                    item.animalId !== canonicalAnimalId,
-                ),
-              },
-            }
-          : prev,
       )
       setFosterHomes((prev) =>
         prev.map((home) => {
@@ -1299,396 +1340,358 @@ function App() {
   }
 
   function handleBackToHome() {
-    if (
-      typeof window !== 'undefined' &&
-      window.location.search.includes('baia=')
-    ) {
-      window.history.replaceState({ view: 'home' }, '', window.location.pathname)
-    }
-    setPublicScannedPenNumber(null)
+    setHomeTab('inicio')
     navigateToView('home')
-    setActiveTab('inicio')
   }
 
-  // Guarda de segurança em tempo de renderização (impede qualquer bypass da Área da Equipe)
-  const resolvedView =
-    STAFF_ONLY_VIEWS.has(activeView) && !staffSession?.token
-      ? 'staff-login'
-      : activeView
-
+  const isStaffAuthenticated = Boolean(staffSession?.token)
   const staffRole =
     staffSession?.systemRole || staffProfile.systemRole || 'VOLUNTEER'
 
-  function renderCurrentView() {
-    if (resolvedView === 'public-scanned-pen') {
-      if (scannedPenState.loading) {
-        return (
-          <div className="mx-auto flow-root min-h-dvh max-w-md">
-            <div className="mx-[16px] my-[24px] flex min-h-[60dvh] flex-col items-center justify-center gap-3 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-soft text-brand">
-                <PawPrint
-                  className="h-6 w-6 animate-pulse"
-                  aria-hidden="true"
-                />
-              </span>
-              <p className="text-sm font-bold text-stone-800">
-                Carregando Cercadinho #{publicScannedPenNumber}...
-              </p>
-              <p className="text-xs text-stone-500">
-                Buscando animais disponíveis na feira em tempo real.
-              </p>
-            </div>
-          </div>
-        )
-      }
+  const initialSelectedCatalogAnimal = catalogInitialAnimalId
+    ? (catalogAnimals.find((a) => a.id === catalogInitialAnimalId) ?? null)
+    : null
 
-      if (scannedPenState.notFound || !scannedPenState.pen) {
-        return (
-          <div className="mx-auto flow-root min-h-dvh max-w-md">
-            <div className="mx-[16px] my-[24px] space-y-5">
-              <header className="flex h-10 items-center">
-                <button
-                  type="button"
-                  onClick={handleBackToHome}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-2xs hover:bg-stone-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                >
-                  <ArrowLeft
-                    className="h-4 w-4 text-brand"
-                    aria-hidden="true"
-                  />
-                  <span>Voltar ao início</span>
-                </button>
-              </header>
-              <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-2xs">
-                <h1 className="text-lg font-extrabold text-stone-900">
-                  Cercadinho #{publicScannedPenNumber} não encontrado
-                </h1>
-                <p className="text-sm text-stone-600">
-                  Este QR Code pode pertencer a uma baia encerrada ou inexistente
-                  nesta feira. Veja todos os animais disponíveis no catálogo.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleOpenCatalog(null)}
-                  className="w-full rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                >
-                  Ver catálogo completo de adoção
-                </button>
-              </section>
-            </div>
-          </div>
-        )
-      }
-
-      return (
-        <FairPenScannedPage
-          pen={scannedPenState.pen}
-          branding={branding}
-          onBack={handleBackToHome}
-          onAdoptAnimal={(pen, penAnimal, adopterInfo) =>
-            handleUnifiedAdoptAnimal(penAnimal, adopterInfo, pen)
-          }
-          onOpenAdoptionJourney={(petName) =>
-            handleOpenAdoptionJourney('home', petName)
-          }
-        />
-      )
-    }
-
-    if (resolvedView === 'public-adoption-catalog') {
-      const initialSelectedAnimal = catalogInitialAnimalId
-        ? (catalogAnimals.find((a) => a.id === catalogInitialAnimalId) ?? null)
-        : null
-
-      return (
-        <PublicAdoptionCatalogPage
-          onBack={handleBackToHome}
-          animals={catalogAnimals}
-          branding={branding}
-          initialSelectedAnimal={initialSelectedAnimal}
-          onAdoptAnimal={(animalRecord, adopterInfo) =>
-            handleUnifiedAdoptAnimal(animalRecord, adopterInfo)
-          }
-          onOpenAdoptionJourney={(petName) =>
-            handleOpenAdoptionJourney('public-adoption-catalog', petName)
-          }
-        />
-      )
-    }
-
-    if (resolvedView === 'staff-login') {
-      return (
-        <StaffLoginPage
-          onBack={handleBackToHome}
-          onLoginSuccess={handleStaffLoginSuccess}
-          branding={branding}
-        />
-      )
-    }
-
-    if (resolvedView === 'staff-menu') {
-      return (
-        <StaffMenuPage
-          profile={staffProfile}
-          staffRole={staffRole}
-          onUpdateProfile={handleUpdateStaffProfile}
-          sosAlertsCount={sosAlerts.length}
-          onOpenFosterHomes={() => navigateToView('foster-homes')}
-          onOpenRegisterAnimal={() => navigateToView('register-animal')}
-          onOpenFairQr={() => navigateToView('fair-qr')}
-          onOpenPostAdoptionAlerts={() => navigateToView('post-adoption-alerts')}
-          onOpenLaunchExpense={() => navigateToView('launch-expense')}
-          onOpenTelegramBotConfig={() => navigateToView('telegram-bot-config')}
-          onOpenAccountability={() => handleOpenAccountability('staff-menu')}
-          onOpenSponsorshipQuotas={() =>
-            handleOpenSponsorshipQuotas('staff-menu')
-          }
-          onOpenBranding={() => navigateToView('ong-branding')}
-          onResetDemoData={handleResetDemoData}
-          onBackHome={handleBackToHome}
-          onLogout={handleStaffLogout}
-        />
-      )
-    }
-
-    if (resolvedView === 'register-animal') {
-      return (
-        <RegisterRescuedAnimalPage
-          onBack={handleBackToStaffMenu}
-          animals={rescuedAnimals}
-          onRegisterAnimal={handleRegisterRescuedAnimal}
-          onUpdateAnimal={handleUpdateRescuedAnimal}
-          onDeleteAnimal={handleDeleteRescuedAnimal}
-          onOpenFosterHomes={() => navigateToView('foster-homes')}
-          onOpenFairQr={() => navigateToView('fair-qr')}
-        />
-      )
-    }
-
-    if (resolvedView === 'launch-expense') {
-      return (
-        <LaunchExpensePage
-          onBack={handleBackToStaffMenu}
-          reports={transparencyReports}
-          staffName={staffProfile.name}
-          onCreateMonth={handleCreateReportMonth}
-          onAddExpense={handleAddExpenseToReport}
-          onUpdateExpense={handleUpdateExpense}
-          onDeleteExpense={handleDeleteExpense}
-          onAddIncome={handleAddIncome}
-          onUpdateIncome={handleUpdateIncome}
-          onDeleteIncome={handleDeleteIncome}
-          onOpenAccountability={() => handleOpenAccountability('launch-expense')}
-        />
-      )
-    }
-
-    if (resolvedView === 'telegram-bot-config') {
-      return (
-        <TelegramBotConfigPage
-          onBack={handleBackToStaffMenu}
-          onSimulateBotExpense={handleAddExpenseToReport}
-          onOpenAccountability={() =>
-            handleOpenAccountability('telegram-bot-config')
-          }
-        />
-      )
-    }
-
-    if (resolvedView === 'sponsorship-quotas') {
-      return (
-        <SponsorshipQuotasPage
-          onBack={handleBackFromSponsorshipQuotas}
-          quotas={sponsorshipQuotas}
-          onSponsorQuota={handleSponsorQuota}
-          onCreateQuota={handleCreateQuota}
-          onUpdateQuota={handleUpdateQuota}
-          onDeleteQuota={handleDeleteQuota}
-          onOpenAccountability={() =>
-            handleOpenAccountability('sponsorship-quotas')
-          }
-          isStaffMode={
-            sponsorshipReturnView === 'staff-menu' || Boolean(staffSession?.token)
-          }
-          branding={branding}
-        />
-      )
-    }
-
-    if (resolvedView === 'accountability') {
-      return (
-        <MonthlyAccountabilityPage
-          onBack={handleBackFromAccountability}
-          reports={transparencyReports}
-          branding={branding}
-        />
-      )
-    }
-
-    if (resolvedView === 'foster-homes') {
-      return (
-        <FosterHomesPage
-          onBack={handleBackToStaffMenu}
-          homes={fosterHomes}
-          onHomesChange={(updater) =>
-            setFosterHomes((prev) =>
-              hydrateFosterHomes(
-                typeof updater === 'function' ? updater(prev) : updater,
-              ),
-            )
-          }
-          animals={rescuedAnimals}
-          onAnimalsChange={(updater) =>
-            setRescuedAnimals((prev) =>
-              (typeof updater === 'function' ? updater(prev) : updater).map(
-                hydratePhoto,
-              ),
-            )
-          }
-          onNotify={showToast}
-        />
-      )
-    }
-
-    if (resolvedView === 'become-foster') {
-      return (
-        <BecomeFosterHomePage
-          onBack={handleBackToHome}
-          onRegisterFosterHome={handleRegisterFosterHome}
-          onOpenFosterHomesList={
-            staffSession?.token
-              ? () => navigateToView('foster-homes')
-              : undefined
-          }
-          branding={branding}
-        />
-      )
-    }
-
-    if (resolvedView === 'fair-qr') {
-      return (
-        <AdoptionFairQrPage
-          onBack={handleBackToStaffMenu}
-          pens={fairPens}
-          onPensChange={(updater) =>
-            setFairPens((prev) =>
-              hydratePens(
-                typeof updater === 'function' ? updater(prev) : updater,
-              ),
-            )
-          }
-          adoptedPets={adoptedPets}
-          onAdoptedPetsChange={(updater) =>
-            setAdoptedPets((prev) =>
-              (typeof updater === 'function' ? updater(prev) : updater).map(
-                hydratePhoto,
-              ),
-            )
-          }
-          baseAnimals={rescuedAnimals}
-          staffName={staffProfile.name}
-          branding={branding}
-          onAdoptAnimal={(pen, penAnimal, adopterInfo) =>
-            handleUnifiedAdoptAnimal(penAnimal, adopterInfo, pen)
-          }
-          onNotify={showToast}
-          onOpenAdoptionJourney={(petName) =>
-            handleOpenAdoptionJourney('fair-qr', petName)
-          }
-        />
-      )
-    }
-
-    if (resolvedView === 'adoption-journey') {
-      return (
-        <AdoptionJourneyPage
-          onBack={handleBackFromAdoptionJourney}
-          initialPetName={journeyPetName}
-          onSubmitPetCheckIn={handleAddPetCheckIn}
-          onTriggerRealSos={handleAddRealSosAlert}
-          branding={branding}
-        />
-      )
-    }
-
-    if (resolvedView === 'post-adoption-alerts') {
-      return (
-        <PostAdoptionAlertsPage
-          onBack={handleBackToStaffMenu}
-          sosAlerts={sosAlerts}
-          recentChecks={recentChecks}
-          onResolveSosAlert={handleResolveSosAlert}
-          onDeleteSosAlert={handleDeleteSosAlert}
-          onDeleteCheckIn={handleDeleteCheckIn}
-        />
-      )
-    }
-
-    if (resolvedView === 'ong-branding') {
-      return (
-        <OngBrandingPage
-          key={`${branding.ongName}-${branding.primaryColor}`}
-          onBack={handleBackToStaffMenu}
-          branding={branding}
-          onSaveBranding={handleSaveBranding}
-        />
-      )
-    }
-
-    return (
-      <div id="inicio" className="mx-auto flow-root min-h-dvh max-w-md">
-        <div className="mx-[16px] my-[24px] pb-24 space-y-7">
-          <Header onOpenStaffLogin={handleOpenStaffArea} branding={branding} />
-
-          <main className="space-y-8">
-            <HeroSection
-              availableCount={catalogAnimals.length}
-              onViewAnimals={() => handleOpenCatalog(null)}
-              branding={branding}
-            />
-
-            <HelpSection
-              onOpenAccountability={() => handleOpenAccountability('home')}
-              onOpenAdoptionJourney={() =>
-                handleOpenAdoptionJourney('home', '')
-              }
-              onOpenBecomeFoster={() => navigateToView('become-foster')}
-              onOpenSponsorshipQuotas={() =>
-                handleOpenSponsorshipQuotas('home')
-              }
-              branding={branding}
-            />
-
-            {isInitialLoading ? (
-              <section
-                aria-label="Carregando animais da feira"
-                className="space-y-3"
-              >
-                <div className="h-5 w-48 animate-pulse rounded-lg bg-stone-200" />
-                <div className="h-28 animate-pulse rounded-2xl bg-white ring-1 ring-stone-200/80" />
-                <div className="h-28 animate-pulse rounded-2xl bg-white ring-1 ring-stone-200/80" />
-              </section>
-            ) : (
-              <AdoptionFairSection
-                pets={homeFairPets}
-                onSelectPet={(pet) =>
-                  handleOpenCatalog(pet.catalogRecord ?? pet)
-                }
-                onViewAllAnimals={() => handleOpenCatalog(null)}
-              />
-            )}
-          </main>
-        </div>
-
-        <BottomNavBar activeTab={activeTab} onTabChange={handleTabChange} />
-      </div>
+  function guardStaffRoute(element) {
+    return isStaffAuthenticated ? (
+      element
+    ) : (
+      <Navigate to="/equipe/login" replace />
     )
   }
+
+  const homeElement = (
+    <div id="inicio" className="mx-auto flow-root min-h-dvh max-w-md">
+      <div className="mx-[16px] my-[24px] pb-24 space-y-7">
+        <Header onOpenStaffLogin={handleOpenStaffArea} branding={branding} />
+
+        <main className="space-y-8">
+          <HeroSection
+            availableCount={catalogAnimals.length}
+            onViewAnimals={() => handleOpenCatalog(null)}
+            branding={branding}
+          />
+
+          <HelpSection
+            onOpenAccountability={() => handleOpenAccountability('home')}
+            onOpenAdoptionJourney={() => handleOpenAdoptionJourney('home', '')}
+            onOpenBecomeFoster={() => navigateToView('become-foster')}
+            onOpenSponsorshipQuotas={() => handleOpenSponsorshipQuotas('home')}
+            branding={branding}
+          />
+
+          {isInitialLoading ? (
+            <section
+              aria-label="Carregando animais da feira"
+              className="space-y-3"
+            >
+              <div className="h-5 w-48 animate-pulse rounded-lg bg-stone-200" />
+              <div className="h-28 animate-pulse rounded-2xl bg-white ring-1 ring-stone-200/80" />
+              <div className="h-28 animate-pulse rounded-2xl bg-white ring-1 ring-stone-200/80" />
+            </section>
+          ) : (
+            <AdoptionFairSection
+              pets={homeFairPets}
+              onSelectPet={(pet) =>
+                handleOpenCatalog(pet.catalogRecord ?? pet)
+              }
+              onViewAllAnimals={() => handleOpenCatalog(null)}
+            />
+          )}
+        </main>
+      </div>
+
+      <BottomNavBar activeTab={activeTab} onTabChange={handleTabChange} />
+    </div>
+  )
 
   return (
     <>
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
-      {renderCurrentView()}
+      <Routes>
+        <Route path="/" element={homeElement} />
+
+        <Route
+          path="/feira/baia/:baiaNumber"
+          element={
+            <FairPenRouteView
+              branding={branding}
+              onBack={handleBackToHome}
+              onOpenCatalog={() => handleOpenCatalog(null)}
+              onAdoptAnimal={(pen, penAnimal, adopterInfo) =>
+                handleUnifiedAdoptAnimal(penAnimal, adopterInfo, pen)
+              }
+              onOpenAdoptionJourney={(petName) =>
+                handleOpenAdoptionJourney('home', petName)
+              }
+            />
+          }
+        />
+
+        <Route
+          path="/adocao"
+          element={
+            <PublicAdoptionCatalogPage
+              onBack={handleBackToHome}
+              animals={catalogAnimals}
+              branding={branding}
+              initialSelectedAnimal={initialSelectedCatalogAnimal}
+              onAdoptAnimal={(animalRecord, adopterInfo) =>
+                handleUnifiedAdoptAnimal(animalRecord, adopterInfo)
+              }
+              onOpenAdoptionJourney={(petName) =>
+                handleOpenAdoptionJourney('public-adoption-catalog', petName)
+              }
+            />
+          }
+        />
+
+        <Route
+          path="/lar-temporario"
+          element={
+            <BecomeFosterHomePage
+              onBack={handleBackToHome}
+              onRegisterFosterHome={handleRegisterFosterHome}
+              onOpenFosterHomesList={
+                isStaffAuthenticated
+                  ? () => navigateToView('foster-homes')
+                  : undefined
+              }
+              branding={branding}
+            />
+          }
+        />
+
+        <Route
+          path="/apadrinhar"
+          element={
+            <SponsorshipQuotasPage
+              onBack={handleBackFromSponsorshipQuotas}
+              quotas={sponsorshipQuotas}
+              onSponsorQuota={handleSponsorQuota}
+              onCreateQuota={handleCreateQuota}
+              onUpdateQuota={handleUpdateQuota}
+              onDeleteQuota={handleDeleteQuota}
+              onOpenAccountability={() =>
+                handleOpenAccountability('sponsorship-quotas')
+              }
+              isStaffMode={
+                sponsorshipReturnView === 'staff-menu' || isStaffAuthenticated
+              }
+              branding={branding}
+            />
+          }
+        />
+
+        <Route
+          path="/transparencia"
+          element={
+            <MonthlyAccountabilityPage
+              onBack={handleBackFromAccountability}
+              reports={transparencyReports}
+              branding={branding}
+            />
+          }
+        />
+
+        <Route
+          path="/pos-adocao"
+          element={
+            <AdoptionJourneyPage
+              onBack={handleBackFromAdoptionJourney}
+              initialPetName={journeyPetName}
+              onSubmitPetCheckIn={handleAddPetCheckIn}
+              onTriggerRealSos={handleAddRealSosAlert}
+              branding={branding}
+            />
+          }
+        />
+
+        <Route
+          path="/equipe/login"
+          element={
+            isStaffAuthenticated ? (
+              <Navigate to="/equipe" replace />
+            ) : (
+              <StaffLoginPage
+                onBack={handleBackToHome}
+                onLoginSuccess={handleStaffLoginSuccess}
+                branding={branding}
+              />
+            )
+          }
+        />
+
+        <Route
+          path="/equipe"
+          element={guardStaffRoute(
+            <StaffMenuPage
+              profile={staffProfile}
+              staffRole={staffRole}
+              onUpdateProfile={handleUpdateStaffProfile}
+              sosAlertsCount={sosAlerts.length}
+              onOpenFosterHomes={() => navigateToView('foster-homes')}
+              onOpenRegisterAnimal={() => navigateToView('register-animal')}
+              onOpenFairQr={() => navigateToView('fair-qr')}
+              onOpenPostAdoptionAlerts={() =>
+                navigateToView('post-adoption-alerts')
+              }
+              onOpenLaunchExpense={() => navigateToView('launch-expense')}
+              onOpenTelegramBotConfig={() =>
+                navigateToView('telegram-bot-config')
+              }
+              onOpenAccountability={() =>
+                handleOpenAccountability('staff-menu')
+              }
+              onOpenSponsorshipQuotas={() =>
+                handleOpenSponsorshipQuotas('staff-menu')
+              }
+              onOpenBranding={() => navigateToView('ong-branding')}
+              onResetDemoData={handleResetDemoData}
+              onBackHome={handleBackToHome}
+              onLogout={handleStaffLogout}
+            />,
+          )}
+        />
+
+        <Route
+          path="/equipe/animais"
+          element={guardStaffRoute(
+            <RegisterRescuedAnimalPage
+              onBack={handleBackToStaffMenu}
+              animals={rescuedAnimals}
+              onRegisterAnimal={handleRegisterRescuedAnimal}
+              onUpdateAnimal={handleUpdateRescuedAnimal}
+              onDeleteAnimal={handleDeleteRescuedAnimal}
+              onOpenFosterHomes={() => navigateToView('foster-homes')}
+              onOpenFairQr={() => navigateToView('fair-qr')}
+            />,
+          )}
+        />
+
+        <Route
+          path="/equipe/lares"
+          element={guardStaffRoute(
+            <FosterHomesPage
+              onBack={handleBackToStaffMenu}
+              homes={fosterHomes}
+              onHomesChange={(updater) =>
+                setFosterHomes((prev) =>
+                  hydrateFosterHomes(
+                    typeof updater === 'function' ? updater(prev) : updater,
+                  ),
+                )
+              }
+              animals={rescuedAnimals}
+              onAnimalsChange={(updater) =>
+                setRescuedAnimals((prev) =>
+                  (typeof updater === 'function' ? updater(prev) : updater).map(
+                    hydratePhoto,
+                  ),
+                )
+              }
+              onNotify={showToast}
+            />,
+          )}
+        />
+
+        <Route
+          path="/equipe/feira-qr"
+          element={guardStaffRoute(
+            <AdoptionFairQrPage
+              onBack={handleBackToStaffMenu}
+              pens={fairPens}
+              onPensChange={(updater) =>
+                setFairPens((prev) =>
+                  hydratePens(
+                    typeof updater === 'function' ? updater(prev) : updater,
+                  ),
+                )
+              }
+              adoptedPets={adoptedPets}
+              onAdoptedPetsChange={(updater) =>
+                setAdoptedPets((prev) =>
+                  (typeof updater === 'function' ? updater(prev) : updater).map(
+                    hydratePhoto,
+                  ),
+                )
+              }
+              baseAnimals={rescuedAnimals}
+              staffName={staffProfile.name}
+              branding={branding}
+              onAdoptAnimal={(pen, penAnimal, adopterInfo) =>
+                handleUnifiedAdoptAnimal(penAnimal, adopterInfo, pen)
+              }
+              onNotify={showToast}
+              onOpenAdoptionJourney={(petName) =>
+                handleOpenAdoptionJourney('fair-qr', petName)
+              }
+            />,
+          )}
+        />
+
+        <Route
+          path="/equipe/alertas"
+          element={guardStaffRoute(
+            <PostAdoptionAlertsPage
+              onBack={handleBackToStaffMenu}
+              sosAlerts={sosAlerts}
+              recentChecks={recentChecks}
+              onResolveSosAlert={handleResolveSosAlert}
+              onDeleteSosAlert={handleDeleteSosAlert}
+              onDeleteCheckIn={handleDeleteCheckIn}
+            />,
+          )}
+        />
+
+        <Route
+          path="/equipe/despesas"
+          element={guardStaffRoute(
+            <LaunchExpensePage
+              onBack={handleBackToStaffMenu}
+              reports={transparencyReports}
+              staffName={staffProfile.name}
+              onCreateMonth={handleCreateReportMonth}
+              onAddExpense={handleAddExpenseToReport}
+              onUpdateExpense={handleUpdateExpense}
+              onDeleteExpense={handleDeleteExpense}
+              onAddIncome={handleAddIncome}
+              onUpdateIncome={handleUpdateIncome}
+              onDeleteIncome={handleDeleteIncome}
+              onOpenAccountability={() =>
+                handleOpenAccountability('launch-expense')
+              }
+            />,
+          )}
+        />
+
+        <Route
+          path="/equipe/telegram"
+          element={guardStaffRoute(
+            <TelegramBotConfigPage
+              onBack={handleBackToStaffMenu}
+              onSimulateBotExpense={handleAddExpenseToReport}
+              onOpenAccountability={() =>
+                handleOpenAccountability('telegram-bot-config')
+              }
+            />,
+          )}
+        />
+
+        <Route
+          path="/equipe/personalizar"
+          element={guardStaffRoute(
+            <OngBrandingPage
+              key={`${branding.ongName}-${branding.primaryColor}`}
+              onBack={handleBackToStaffMenu}
+              branding={branding}
+              onSaveBranding={handleSaveBranding}
+            />,
+          )}
+        />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </>
   )
 }
