@@ -19,7 +19,6 @@ import {
   ADOPTION_TERM_CLAUSES,
   DIFFERENTIATION_SUGGESTIONS,
 } from '../data/fairQrData'
-import { createEntityId } from '../data/fosterHomesData'
 import { api } from '../services/api'
 import { ConfirmDialog } from './ConfirmDialog'
 import { FairPenQrTotemModal } from './FairPenQrTotemModal'
@@ -35,7 +34,9 @@ export function AdoptionFairQrPage({
   onAdoptedPetsChange,
   baseAnimals: externalBaseAnimals,
   staffName = 'Coordenação VoluntariadPET',
+  branding,
   onAdoptAnimal,
+  onNotify,
 }) {
   const [internalPens, setInternalPens] = useState([])
   const [internalAdoptedPets, setInternalAdoptedPets] = useState([])
@@ -85,6 +86,8 @@ export function AdoptionFairQrPage({
   // Modal: Editar diferenciação de animal no cercadinho
   const [editingPenAnimalCtx, setEditingPenAnimalCtx] = useState(null)
   const [editAnimalDiff, setEditAnimalDiff] = useState('')
+  const [editAnimalDiffError, setEditAnimalDiffError] = useState('')
+  const [isPenSubmitting, setIsPenSubmitting] = useState(false)
 
   function handleOpenEditPen(pen) {
     setEditingPen(pen)
@@ -93,87 +96,98 @@ export function AdoptionFairQrPage({
     setEditPenError('')
   }
 
-  function handleEditPenSubmit(event) {
+  async function handleEditPenSubmit(event) {
     event.preventDefault()
-    if (!editingPen) return
+    if (!editingPen || isPenSubmitting) return
     const cleanNum = editPenNumber.trim()
     const cleanName = editPenName.trim()
     if (!cleanNum) {
       setEditPenError('Informe o número do cercadinho ou baia.')
       return
     }
-    setPens((prev) =>
-      prev.map((p) =>
-        p.id === editingPen.id
-          ? {
-              ...p,
-              number: cleanNum,
-              name: cleanName,
-              qrCodeUrl: `/?baia=${cleanNum}`,
-            }
-          : p,
-      ),
-    )
-    setEditingPen(null)
 
-    api
-      .updateFairPen(editingPen.id, { number: cleanNum, name: cleanName })
-      .then((saved) => {
-        if (saved?.id) {
-          setPens((prev) =>
-            prev.map((p) =>
-              p.id === saved.id ? { ...p, ...saved, animals: p.animals } : p,
-            ),
-          )
-        }
+    setIsPenSubmitting(true)
+    setEditPenError('')
+    try {
+      const saved = await api.updateFairPen(editingPen.id, {
+        number: cleanNum,
+        name: cleanName,
       })
-      .catch(() => {})
+      if (saved?.id) {
+        setPens((prev) =>
+          prev.map((p) => (p.id === saved.id ? saved : p)),
+        )
+      }
+      setEditingPen(null)
+      onNotify?.('Cercadinho atualizado com sucesso!', 'success')
+    } catch (err) {
+      setEditPenError(
+        err?.message || 'Não foi possível atualizar o cercadinho.',
+      )
+    } finally {
+      setIsPenSubmitting(false)
+    }
   }
 
-  function handleDeletePen(penId) {
-    setPens((prev) => prev.filter((p) => p.id !== penId))
-    api.deleteFairPen(penId).catch(() => {})
+  async function handleDeletePen(penId) {
+    try {
+      await api.deleteFairPen(penId)
+      setPens((prev) => prev.filter((p) => p.id !== penId))
+      onNotify?.('Cercadinho excluído com sucesso.', 'success')
+    } catch (err) {
+      onNotify?.(
+        err?.message || 'Não foi possível excluir o cercadinho.',
+        'error',
+      )
+    }
   }
 
   function handleOpenEditPenAnimal(pen, animal) {
     setEditingPenAnimalCtx({ penId: pen.id, animal })
     setEditAnimalDiff(animal.differentiation ?? '')
+    setEditAnimalDiffError('')
   }
 
-  function handleEditPenAnimalSubmit(event) {
+  async function handleEditPenAnimalSubmit(event) {
     event.preventDefault()
-    if (!editingPenAnimalCtx) return
+    if (!editingPenAnimalCtx || isPenSubmitting) return
     const { penId, animal } = editingPenAnimalCtx
     const cleanDiff = editAnimalDiff.trim()
-    if (!cleanDiff) return
+    if (!cleanDiff) {
+      setEditAnimalDiffError(
+        'Informe uma característica visual para identificar o animal.',
+      )
+      return
+    }
 
-    setPens((prev) =>
-      prev.map((p) =>
-        p.id === penId
-          ? {
-              ...p,
-              animals: p.animals.map((a) =>
-                a.id === animal.id ? { ...a, differentiation: cleanDiff } : a,
-              ),
-            }
-          : p,
-      ),
-    )
-    setEditingPenAnimalCtx(null)
-
-    api
-      .updateFairPenAnimal(penId, animal.id, {
+    setIsPenSubmitting(true)
+    setEditAnimalDiffError('')
+    try {
+      const savedPen = await api.updateFairPenAnimal(penId, animal.id, {
         animalId: animal.animalId || animal.id,
         differentiation: cleanDiff,
       })
-      .catch(() => {})
+      if (savedPen?.id) {
+        setPens((prev) =>
+          prev.map((p) => (p.id === savedPen.id ? savedPen : p)),
+        )
+      }
+      setEditingPenAnimalCtx(null)
+      onNotify?.('Diferenciação atualizada!', 'success')
+    } catch (err) {
+      setEditAnimalDiffError(
+        err?.message || 'Não foi possível atualizar a diferenciação.',
+      )
+    } finally {
+      setIsPenSubmitting(false)
+    }
   }
 
   const targetPen = pens.find((pen) => pen.id === targetPenId) ?? null
   const scannedPen = pens.find((pen) => pen.id === scannedPenId) ?? null
 
   const totalAnimalsInPens = pens.reduce(
-    (sum, pen) => sum + pen.animals.length,
+    (sum, pen) => sum + (pen.animals ?? []).length,
     0,
   )
 
@@ -229,8 +243,9 @@ export function AdoptionFairQrPage({
     setCreatePenError('')
   }
 
-  function handleCreatePenSubmit(event) {
+  async function handleCreatePenSubmit(event) {
     event.preventDefault()
+    if (isPenSubmitting) return
 
     const cleanNumber = penNumber.trim()
     const cleanName = penName.trim()
@@ -252,39 +267,10 @@ export function AdoptionFairQrPage({
       }
     }
 
-    const animalsForPen = chosenIds
-      .map((id) => {
-        const base = availableBaseAnimals.find((item) => item.id === id)
-        if (!base) return null
-        return {
-          id: createEntityId('pen-pet'),
-          animalId: base.id,
-          photo: base.photo ?? null,
-          name: base.name,
-          species: base.species,
-          sex: base.sex,
-          size: base.size,
-          weight: base.weight ?? '',
-          story: base.story ?? '',
-          healthChecklist: base.healthChecklist ?? [],
-          differentiation: selectedPenAnimals[id].trim(),
-        }
-      })
-      .filter(Boolean)
-
-    const newPen = {
-      id: createEntityId('baia'),
-      number: cleanNumber,
-      name: cleanName,
-      qrCodeUrl: `/?baia=${cleanNumber}`,
-      animals: animalsForPen,
-    }
-
-    setPens((prev) => [...prev, newPen])
-    setCreatePenOpen(false)
-
-    api
-      .createFairPen({
+    setIsPenSubmitting(true)
+    setCreatePenError('')
+    try {
+      const savedPen = await api.createFairPen({
         number: cleanNumber,
         name: cleanName,
         animals: chosenIds.map((id) => ({
@@ -292,14 +278,29 @@ export function AdoptionFairQrPage({
           differentiation: selectedPenAnimals[id].trim(),
         })),
       })
-      .then((savedPen) => {
-        if (savedPen?.id) {
-          setPens((prev) =>
-            prev.map((p) => (p.id === newPen.id ? savedPen : p)),
-          )
-        }
-      })
-      .catch(() => {})
+      if (savedPen?.id) {
+        const movedAnimalIds = new Set(
+          (savedPen.animals ?? []).map((a) => a.animalId || a.id),
+        )
+        setPens((prev) => [
+          ...prev.map((p) => ({
+            ...p,
+            animals: (p.animals ?? []).filter(
+              (a) => !movedAnimalIds.has(a.animalId || a.id),
+            ),
+          })),
+          savedPen,
+        ])
+      }
+      setCreatePenOpen(false)
+      onNotify?.(`Cercadinho #${cleanNumber} criado com sucesso!`, 'success')
+    } catch (err) {
+      setCreatePenError(
+        err?.message || 'Não foi possível criar o cercadinho.',
+      )
+    } finally {
+      setIsPenSubmitting(false)
+    }
   }
 
   function handleOpenAddAnimalToPen(pen) {
@@ -319,9 +320,9 @@ export function AdoptionFairQrPage({
     setAddAnimalError('')
   }
 
-  function handleAddAnimalToPenSubmit(event) {
+  async function handleAddAnimalToPenSubmit(event) {
     event.preventDefault()
-    if (!targetPen) return
+    if (!targetPen || isPenSubmitting) return
 
     const base = availableBaseAnimals.find((item) => item.id === addAnimalId)
     if (!base) {
@@ -337,67 +338,54 @@ export function AdoptionFairQrPage({
       return
     }
 
-    const newPenAnimal = {
-      id: createEntityId('pen-pet'),
-      animalId: base.id,
-      photo: base.photo ?? null,
-      name: base.name,
-      species: base.species,
-      sex: base.sex,
-      size: base.size,
-      weight: base.weight ?? '',
-      story: base.story ?? '',
-      healthChecklist: base.healthChecklist ?? [],
-      differentiation: cleanDiff,
-    }
-
-    setPens((prev) =>
-      prev.map((pen) =>
-        pen.id === targetPen.id
-          ? { ...pen, animals: [...pen.animals, newPenAnimal] }
-          : pen,
-      ),
-    )
-
-    api
-      .addAnimalToFairPen(targetPen.id, {
+    setIsPenSubmitting(true)
+    setAddAnimalError('')
+    try {
+      const savedPen = await api.addAnimalToFairPen(targetPen.id, {
         animalId: base.id,
         differentiation: cleanDiff,
       })
-      .then((savedPen) => {
-        if (savedPen?.id) {
-          setPens((prev) =>
-            prev.map((p) => (p.id === savedPen.id ? savedPen : p)),
-          )
-        }
-      })
-      .catch(() => {})
-
-    setTargetPenId(null)
+      if (savedPen?.id) {
+        // Remove o animal de qualquer outro cercadinho onde estivesse antes
+        setPens((prev) =>
+          prev.map((p) =>
+            p.id === savedPen.id
+              ? savedPen
+              : {
+                  ...p,
+                  animals: (p.animals ?? []).filter(
+                    (a) => a.animalId !== base.id && a.id !== base.id,
+                  ),
+                },
+          ),
+        )
+      }
+      setTargetPenId(null)
+      onNotify?.(`${base.name} adicionado ao cercadinho!`, 'success')
+    } catch (err) {
+      setAddAnimalError(
+        err?.message || 'Não foi possível adicionar o animal ao cercadinho.',
+      )
+    } finally {
+      setIsPenSubmitting(false)
+    }
   }
 
-  function handleRemoveAnimalFromPen(penId, penAnimalId) {
-    setPens((prev) =>
-      prev.map((pen) =>
-        pen.id === penId
-          ? {
-              ...pen,
-              animals: pen.animals.filter((item) => item.id !== penAnimalId),
-            }
-          : pen,
-      ),
-    )
-
-    api
-      .removeAnimalFromFairPen(penId, penAnimalId)
-      .then((savedPen) => {
-        if (savedPen?.id) {
-          setPens((prev) =>
-            prev.map((p) => (p.id === savedPen.id ? savedPen : p)),
-          )
-        }
-      })
-      .catch(() => {})
+  async function handleRemoveAnimalFromPen(penId, penAnimalId) {
+    try {
+      const savedPen = await api.removeAnimalFromFairPen(penId, penAnimalId)
+      if (savedPen?.id) {
+        setPens((prev) =>
+          prev.map((p) => (p.id === savedPen.id ? savedPen : p)),
+        )
+      }
+      onNotify?.('Animal removido do cercadinho.', 'success')
+    } catch (err) {
+      onNotify?.(
+        err?.message || 'Não foi possível remover o animal do cercadinho.',
+        'error',
+      )
+    }
   }
 
   // Modal: Confirmar exclusão de cercadinho ou animal do cercadinho
@@ -452,6 +440,7 @@ export function AdoptionFairQrPage({
     return (
       <FairPenScannedPage
         pen={scannedPen}
+        branding={branding}
         onBack={() => {
           setScannedPenId(null)
           window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -545,8 +534,8 @@ export function AdoptionFairQrPage({
                         )}
                       </div>
                       <p className="mt-1 text-xs text-stone-500 tabular-nums">
-                        {pen.animals.length}{' '}
-                        {pen.animals.length === 1
+                        {(pen.animals ?? []).length}{' '}
+                        {(pen.animals ?? []).length === 1
                           ? 'animal neste cercadinho'
                           : 'animais neste cercadinho'}
                       </p>
@@ -606,9 +595,9 @@ export function AdoptionFairQrPage({
                   </div>
 
                   {/* Lista de animais dentro do cercadinho com diferenciação (Pelagem, Coleira, etc.) */}
-                  {pen.animals.length > 0 ? (
+                  {(pen.animals ?? []).length > 0 ? (
                     <ul className="space-y-2.5">
-                      {pen.animals.map((animal) => (
+                      {(pen.animals ?? []).map((animal) => (
                         <li
                           key={animal.id}
                           className="space-y-2 rounded-xl border border-stone-200 bg-stone-50/80 p-3"
@@ -803,11 +792,11 @@ export function AdoptionFairQrPage({
                       <strong className="font-semibold text-stone-900">
                         Adotante:
                       </strong>{' '}
-                      {adopted.term.adopterName} ·{' '}
+                      {adopted.term?.adopterName || 'Adotante registrado'} ·{' '}
                       <span className="text-stone-500">{adopted.adoptedAt}</span>
                     </p>
                     <p className="font-mono text-[11px] text-stone-500">
-                      Protocolo: {adopted.term.protocol}
+                      Protocolo: {adopted.term?.protocol || '—'}
                     </p>
                   </div>
 
@@ -1230,7 +1219,7 @@ export function AdoptionFairQrPage({
                         Termo de Adoção Assinado
                       </Dialog.Title>
                       <Dialog.Description className="font-mono text-xs text-stone-500">
-                        {selectedAdoptedPet.term.protocol}
+                        {selectedAdoptedPet.term?.protocol || 'Sem protocolo'}
                       </Dialog.Description>
                     </div>
                   </div>
@@ -1276,7 +1265,8 @@ export function AdoptionFairQrPage({
                       <strong className="font-semibold text-stone-800">
                         Selo sanitário:
                       </strong>{' '}
-                      {selectedAdoptedPet.term.healthSummary}
+                      {selectedAdoptedPet.term?.healthSummary ||
+                        'Avaliação veterinária em dia'}
                     </p>
                   </div>
 
@@ -1286,30 +1276,30 @@ export function AdoptionFairQrPage({
                       2. Dados do Adotante Responsável
                     </p>
                     <p className="font-bold text-stone-900">
-                      {selectedAdoptedPet.term.adopterName}
+                      {selectedAdoptedPet.term?.adopterName || '—'}
                     </p>
                     <p className="text-stone-600 tabular-nums">
                       <strong className="font-semibold text-stone-800">
                         CPF:
                       </strong>{' '}
-                      {selectedAdoptedPet.term.adopterCpf}
+                      {selectedAdoptedPet.term?.adopterCpf || '—'}
                     </p>
                     <p className="text-stone-600 tabular-nums">
                       <strong className="font-semibold text-stone-800">
                         WhatsApp:
                       </strong>{' '}
-                      {selectedAdoptedPet.term.adopterPhone}
+                      {selectedAdoptedPet.term?.adopterPhone || '—'}
                     </p>
                     <p className="text-stone-600">
                       <strong className="font-semibold text-stone-800">
                         Endereço:
                       </strong>{' '}
-                      {selectedAdoptedPet.term.adopterAddress}
+                      {selectedAdoptedPet.term?.adopterAddress || '—'}
                     </p>
                   </div>
 
                   {/* Respostas da Etapa 2: Sobre o seu lar */}
-                  {selectedAdoptedPet.term.comfortAnswers && (
+                  {selectedAdoptedPet.term?.comfortAnswers && (
                     <div className="space-y-1.5 rounded-xl border border-stone-200 bg-stone-50 p-3.5">
                       <p className="text-[11px] font-bold tracking-wide text-stone-500 uppercase">
                         3. Sobre o Seu Lar e Segurança
@@ -1367,20 +1357,21 @@ export function AdoptionFairQrPage({
                         <span>Assinatura na tela + SHA-256</span>
                       </span>
                       <span className="text-[11px] font-medium text-stone-600 tabular-nums">
-                        {selectedAdoptedPet.term.signedAt}
+                        {selectedAdoptedPet.term?.signedAt || '—'}
                       </span>
                     </div>
 
                     <div className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-center">
-                      {selectedAdoptedPet.term.signatureDataUrl ? (
+                      {selectedAdoptedPet.term?.signatureDataUrl ? (
                         <img
                           src={selectedAdoptedPet.term.signatureDataUrl}
-                          alt={`Assinatura de ${selectedAdoptedPet.term.adopterName}`}
+                          alt={`Assinatura de ${selectedAdoptedPet.term?.adopterName || 'adotante'}`}
                           className="mx-auto h-16 object-contain"
                         />
                       ) : (
                         <p className="font-serif text-base italic text-stone-900">
-                          {selectedAdoptedPet.term.signatureText}
+                          {selectedAdoptedPet.term?.signatureText ||
+                            'Assinatura protegida (LGPD)'}
                         </p>
                       )}
                       <p className="mt-1 text-[10px] font-medium text-stone-500">
@@ -1393,14 +1384,14 @@ export function AdoptionFairQrPage({
                         <strong className="font-semibold text-stone-800">
                           Validado por:
                         </strong>{' '}
-                        {selectedAdoptedPet.term.staffResponsible}
+                        {selectedAdoptedPet.term?.staffResponsible || 'Equipe'}
                       </p>
                       <div className="rounded-lg border border-stone-200 bg-white p-2">
                         <span className="block text-[10px] font-bold text-stone-700">
                           Hash SHA-256 de imutabilidade:
                         </span>
                         <span className="font-mono text-[10px] break-all text-stone-600">
-                          {selectedAdoptedPet.term.verificationHash}
+                          {selectedAdoptedPet.term?.verificationHash || '—'}
                         </span>
                       </div>
                     </div>
@@ -1573,25 +1564,38 @@ export function AdoptionFairQrPage({
                   type="text"
                   required
                   value={editAnimalDiff}
-                  onChange={(e) => setEditAnimalDiff(e.target.value)}
+                  onChange={(e) => {
+                    setEditAnimalDiff(e.target.value)
+                    setEditAnimalDiffError('')
+                  }}
                   className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-brand focus:outline-none"
                 />
               </div>
+
+              {editAnimalDiffError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700"
+                >
+                  {editAnimalDiffError}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-1">
                 <Dialog.Close asChild>
                   <button
                     type="button"
-                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   >
                     Cancelar
                   </button>
                 </Dialog.Close>
                 <button
                   type="submit"
-                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                  disabled={isPenSubmitting}
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
-                  Salvar
+                  {isPenSubmitting ? 'Salvando...' : 'Salvar'}
                 </button>
               </div>
             </form>

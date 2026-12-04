@@ -5,25 +5,47 @@ export function FingerSignaturePad({ value, onChange }) {
   const canvasRef = useRef(null)
   const isDrawingRef = useRef(false)
   const lastPointRef = useRef({ x: 0, y: 0 })
-  const [hasStrokes, setHasStrokes] = useState(Boolean(value))
+  const lastEmittedRef = useRef(value || null)
+  const [isDrawingNow, setIsDrawingNow] = useState(false)
+  const hasStrokes = Boolean(value) || isDrawingNow
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || !value) return
+    if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+
+    if (!value) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      lastEmittedRef.current = null
+      isDrawingRef.current = false
+      return
+    }
+
+    // Evita redesenho assíncrono que apaga o próximo traço quando o próprio canvas emitiu este valor
+    if (value === lastEmittedRef.current) {
+      return
+    }
+
+    let cancelled = false
     const img = new Image()
     img.onload = () => {
+      if (cancelled || isDrawingRef.current) return
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+      lastEmittedRef.current = value
     }
     img.src = value
+    return () => {
+      cancelled = true
+    }
   }, [value])
 
   function getCanvasCoords(event) {
     const canvas = canvasRef.current
     if (!canvas) return { x: 0, y: 0 }
     const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return { x: 0, y: 0 }
     const scaleX = canvas.width / rect.width
     const scaleY = canvas.height / rect.height
     return {
@@ -54,8 +76,8 @@ export function FingerSignaturePad({ value, onChange }) {
     ctx.lineTo(pt.x + 0.1, pt.y + 0.1)
     ctx.stroke()
 
-    if (!hasStrokes) {
-      setHasStrokes(true)
+    if (!isDrawingNow) {
+      setIsDrawingNow(true)
     }
   }
 
@@ -83,10 +105,13 @@ export function FingerSignaturePad({ value, onChange }) {
     if (!isDrawingRef.current) return
     event.preventDefault()
     isDrawingRef.current = false
+    setIsDrawingNow(false)
 
     const canvas = canvasRef.current
     if (!canvas) return
-    onChange?.(canvas.toDataURL('image/png'))
+    const nextDataUrl = canvas.toDataURL('image/png')
+    lastEmittedRef.current = nextDataUrl
+    onChange?.(nextDataUrl)
   }
 
   function handleClear() {
@@ -96,7 +121,8 @@ export function FingerSignaturePad({ value, onChange }) {
       ctx?.clearRect(0, 0, canvas.width, canvas.height)
     }
     isDrawingRef.current = false
-    setHasStrokes(false)
+    lastEmittedRef.current = null
+    setIsDrawingNow(false)
     onChange?.(null)
   }
 
@@ -112,7 +138,7 @@ export function FingerSignaturePad({ value, onChange }) {
           <button
             type="button"
             onClick={handleClear}
-            className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-200 cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             <RotateCcw className="h-3 w-3" aria-hidden="true" />
             <span>Limpar</span>

@@ -928,18 +928,18 @@ export function LaunchExpensePage({
                     <span className="text-xs font-semibold text-brand tabular-nums">
                       Total:{' '}
                       {formatBrlCurrency(
-                        currentMonthReport.summary.totalExpenses,
+                        currentMonthReport.summary?.totalExpenses ?? 0,
                       )}
                     </span>
                   </div>
 
-                  {currentMonthReport.expenses.length === 0 ? (
+                  {(currentMonthReport.expenses ?? []).length === 0 ? (
                     <p className="rounded-2xl border border-dashed border-stone-200 bg-white p-4 text-center text-xs text-stone-500">
                       Nenhuma despesa lançada neste mês ainda.
                     </p>
                   ) : (
                     <div className="space-y-2.5">
-                      {currentMonthReport.expenses.map((exp) => (
+                      {(currentMonthReport.expenses ?? []).map((exp) => (
                         <article
                           key={exp.id}
                           className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-2xs"
@@ -1171,7 +1171,9 @@ export function LaunchExpensePage({
                     </h2>
                     <span className="text-xs font-semibold text-brand tabular-nums">
                       Total:{' '}
-                      {formatBrlCurrency(currentMonthReport.summary.totalIncome)}
+                      {formatBrlCurrency(
+                        currentMonthReport.summary?.totalIncome ?? 0,
+                      )}
                     </span>
                   </div>
 

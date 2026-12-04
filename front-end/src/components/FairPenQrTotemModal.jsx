@@ -43,24 +43,30 @@ function escapeHtml(raw) {
 }
 
 function buildQrSvgMarkup(url) {
-  const qr = QRCode.create(String(url || ''), { errorCorrectionLevel: 'M' })
-  const moduleCount = qr.modules.size
-  const data = qr.modules.data
-  const quietZone = 3
-  const viewBoxSize = moduleCount + quietZone * 2
-  const rects = []
+  try {
+    const qr = QRCode.create(String(url || 'https://voluntariadpet.org'), {
+      errorCorrectionLevel: 'M',
+    })
+    const moduleCount = qr.modules.size
+    const data = qr.modules.data
+    const quietZone = 3
+    const viewBoxSize = moduleCount + quietZone * 2
+    const rects = []
 
-  for (let r = 0; r < moduleCount; r += 1) {
-    for (let c = 0; c < moduleCount; c += 1) {
-      if (data[r * moduleCount + c]) {
-        rects.push(
-          `<rect x="${c + quietZone}" y="${r + quietZone}" width="1" height="1" fill="#1c1917" />`,
-        )
+    for (let r = 0; r < moduleCount; r += 1) {
+      for (let c = 0; c < moduleCount; c += 1) {
+        if (data[r * moduleCount + c]) {
+          rects.push(
+            `<rect x="${c + quietZone}" y="${r + quietZone}" width="1" height="1" fill="#1c1917" />`,
+          )
+        }
       }
     }
-  }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBoxSize} ${viewBoxSize}" shape-rendering="crispEdges" style="width:100%;height:100%;display:block;"><rect width="${viewBoxSize}" height="${viewBoxSize}" fill="#ffffff"/>${rects.join('')}</svg>`
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBoxSize} ${viewBoxSize}" shape-rendering="crispEdges" style="width:100%;height:100%;display:block;"><rect width="${viewBoxSize}" height="${viewBoxSize}" fill="#ffffff"/>${rects.join('')}</svg>`
+  } catch {
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#f5f5f4"/></svg>'
+  }
 }
 
 function printSquareTotemPdf(pen) {
@@ -74,9 +80,10 @@ function printSquareTotemPdf(pen) {
     ? `Cercadinho #${pen.number} · ${pen.name}`
     : `Cercadinho #${pen.number}`
 
+  const penAnimals = pen?.animals ?? []
   const animalsHtml =
-    pen.animals.length > 0
-      ? pen.animals
+    penAnimals.length > 0
+      ? penAnimals
           .map(
             (animal) => `
           <div class="animal-card">

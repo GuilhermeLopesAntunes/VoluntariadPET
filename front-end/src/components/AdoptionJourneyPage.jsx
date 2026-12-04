@@ -64,6 +64,7 @@ export function AdoptionJourneyPage({
   const [sosAdoptionDay, setSosAdoptionDay] = useState('3')
   const [sosNotes, setSosNotes] = useState('')
   const [sosError, setSosError] = useState('')
+  const [isSosSubmitting, setIsSosSubmitting] = useState(false)
 
   // Modal e Estados do Pet Check-in Periódico
   const [checkInOpen, setCheckInOpen] = useState(false)
@@ -81,6 +82,7 @@ export function AdoptionJourneyPage({
   const [checkInNote, setCheckInNote] = useState('')
   const [checkInError, setCheckInError] = useState('')
   const [checkInSuccess, setCheckInSuccess] = useState(false)
+  const [isCheckInSubmitting, setIsCheckInSubmitting] = useState(false)
 
   const activePhase =
     ADOPTION_JOURNEY_PHASES.find((phase) => phase.id === activePhaseId) ??
@@ -112,8 +114,9 @@ export function AdoptionJourneyPage({
     setSosStep('real-sos-form')
   }
 
-  function handleSendRealSos(event) {
+  async function handleSendRealSos(event) {
     event.preventDefault()
+    if (isSosSubmitting) return
     const cleanPet = sosPetName.trim()
     const cleanTutor = sosTutorName.trim()
     const cleanPhone = sosTutorPhone.trim()
@@ -131,16 +134,27 @@ export function AdoptionJourneyPage({
       return
     }
 
-    onTriggerRealSos?.({
-      petName: cleanPet,
-      tutorName: cleanTutor,
-      phoneDisplay: cleanPhone,
-      adoptionDay: Number(sosAdoptionDay) || 3,
-      reason: `${selectedCrisis.title}${sosNotes.trim() ? ` — ${sosNotes.trim()}` : ''}`,
-    })
-
+    setIsSosSubmitting(true)
     setSosError('')
-    setSosStep('real-sos-sent')
+    try {
+      await onTriggerRealSos?.({
+        petName: cleanPet,
+        tutorName: cleanTutor,
+        phoneDisplay: cleanPhone,
+        adoptionDay: Number(sosAdoptionDay) || 3,
+        crisisCategory: selectedCrisis?.badge || 'SOS Pré-Devolução',
+        triedAutomatedGuidance: Boolean(triedAutomatedTips),
+        reason: `${selectedCrisis.title}${sosNotes.trim() ? ` — ${sosNotes.trim()}` : ''}`,
+      })
+      setSosStep('real-sos-sent')
+    } catch (err) {
+      setSosError(
+        err?.message ||
+          'Não foi possível registrar o alerta SOS. Tente novamente ou chame pelo WhatsApp.',
+      )
+    } finally {
+      setIsSosSubmitting(false)
+    }
   }
 
   function handleOpenPetCheckInModal(defaultDay = 15) {
@@ -180,8 +194,9 @@ export function AdoptionJourneyPage({
     )
   }
 
-  function handlePetCheckInSubmit(event) {
+  async function handlePetCheckInSubmit(event) {
     event.preventDefault()
+    if (isCheckInSubmitting) return
     const cleanPet = checkInPetName.trim()
     const cleanTutor = checkInTutorName.trim()
 
@@ -218,14 +233,25 @@ export function AdoptionJourneyPage({
       adoptionDay: Number(checkInDay) || 15,
       statusBadge: selectedStatus.badge,
       isAttention: !selectedStatus.isPositive,
+      highlights: [...checkInHighlights],
       photo: checkInPhoto,
       note: finalNote,
       sentAt: 'Agora mesmo',
     }
 
-    onSubmitPetCheckIn?.(newCheckRecord)
+    setIsCheckInSubmitting(true)
     setCheckInError('')
-    setCheckInSuccess(true)
+    try {
+      await onSubmitPetCheckIn?.(newCheckRecord)
+      setCheckInSuccess(true)
+    } catch (err) {
+      setCheckInError(
+        err?.message ||
+          'Não foi possível enviar o Pet Check-in. Tente novamente.',
+      )
+    } finally {
+      setIsCheckInSubmitting(false)
+    }
   }
 
   const phaseCompletedCount = activePhase.checklist.filter((item) =>
@@ -915,10 +941,15 @@ export function AdoptionJourneyPage({
 
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                    disabled={isCheckInSubmitting}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Enviar Pet Check-in</span>
+                    <span>
+                      {isCheckInSubmitting
+                        ? 'Enviando...'
+                        : 'Enviar Pet Check-in'}
+                    </span>
                   </button>
                 </div>
               </form>
@@ -1292,10 +1323,15 @@ export function AdoptionJourneyPage({
                   </button>
                   <button
                     type="submit"
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-red-700 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                    disabled={isSosSubmitting}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-red-700 disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                   >
                     <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>Disparar SOS para a equipe</span>
+                    <span>
+                      {isSosSubmitting
+                        ? 'Enviando SOS...'
+                        : 'Disparar SOS para a equipe'}
+                    </span>
                   </button>
                 </div>
               </form>

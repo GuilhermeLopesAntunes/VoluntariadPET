@@ -55,7 +55,7 @@ export function MonthlyAccountabilityPage({
   branding = DEFAULT_BRANDING_CONFIG,
 }) {
   const [selectedMonthId, setSelectedMonthId] = useState(
-    reports[0]?.id ?? '2026-11',
+    () => reports[0]?.id ?? '',
   )
   const [activeCategory, setActiveCategory] = useState('todos')
   const [selectedReceipt, setSelectedReceipt] = useState(null)
@@ -64,14 +64,21 @@ export function MonthlyAccountabilityPage({
   const pixInfo = buildBrandingPixInfo(branding)
 
   const report =
-    reports.find((item) => item.id === selectedMonthId) ??
+    (selectedMonthId
+      ? reports.find((item) => item.id === selectedMonthId)
+      : null) ??
     reports[0] ??
     EMPTY_REPORT
 
+  const reportSummary = report.summary ?? EMPTY_REPORT.summary
+  const reportExpenses = report.expenses ?? []
+  const reportBreakdown = report.allocationBreakdown ?? []
+  const reportIncomes = report.recentIncomes ?? []
+
   const filteredExpenses =
     activeCategory === 'todos'
-      ? report.expenses
-      : report.expenses.filter((item) => item.categoryKey === activeCategory)
+      ? reportExpenses
+      : reportExpenses.filter((item) => item.categoryKey === activeCategory)
 
   async function handleCopyPixCnpj() {
     try {
@@ -205,8 +212,8 @@ export function MonthlyAccountabilityPage({
                 Balanço financeiro do mês
               </h2>
               <span className="text-xs font-medium text-stone-500 tabular-nums">
-                {report.summary.donorsCount} doadores ·{' '}
-                {report.summary.animalsHelpedCount} animais atendidos
+                {reportSummary.donorsCount} doadores ·{' '}
+                {reportSummary.animalsHelpedCount} animais atendidos
               </span>
             </div>
 
@@ -218,10 +225,10 @@ export function MonthlyAccountabilityPage({
                   <span>Doações recebidas</span>
                 </span>
                 <p className="text-lg font-extrabold text-stone-900 tabular-nums">
-                  {formatBrlCurrency(report.summary.totalIncome)}
+                  {formatBrlCurrency(reportSummary.totalIncome)}
                 </p>
                 <p className="text-[11px] text-stone-500 tabular-nums">
-                  + {formatBrlCurrency(report.summary.previousBalance)} saldo
+                  + {formatBrlCurrency(reportSummary.previousBalance)} saldo
                   anterior
                 </p>
               </article>
@@ -236,7 +243,7 @@ export function MonthlyAccountabilityPage({
                   <span>Investido nos animais</span>
                 </span>
                 <p className="text-lg font-extrabold text-stone-900 tabular-nums">
-                  {formatBrlCurrency(report.summary.totalExpenses)}
+                  {formatBrlCurrency(reportSummary.totalExpenses)}
                 </p>
                 <p className="text-[11px] font-semibold text-brand">
                   100% com nota fiscal
@@ -249,7 +256,7 @@ export function MonthlyAccountabilityPage({
                   Saldo atual em conta
                 </span>
                 <p className="text-lg font-extrabold text-brand tabular-nums">
-                  {formatBrlCurrency(report.summary.currentBalance)}
+                  {formatBrlCurrency(reportSummary.currentBalance)}
                 </p>
                 <p className="text-[11px] text-stone-700">
                   Reserva para emergências
@@ -262,7 +269,7 @@ export function MonthlyAccountabilityPage({
                   Taxas ou intermediários
                 </span>
                 <p className="text-lg font-extrabold text-brand tabular-nums">
-                  {formatBrlCurrency(report.summary.bankFeesTotal)}
+                  {formatBrlCurrency(reportSummary.bankFeesTotal)}
                 </p>
                 <p className="text-[11px] text-stone-500">
                   Pix CNPJ isento de tarifas
@@ -290,7 +297,7 @@ export function MonthlyAccountabilityPage({
             </div>
 
             <div className="space-y-3">
-              {report.allocationBreakdown.map((item) => (
+              {reportBreakdown.map((item) => (
                 <div key={item.id} className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-stone-800">
@@ -436,7 +443,7 @@ export function MonthlyAccountabilityPage({
             </h2>
 
             <div className="space-y-2.5">
-              {report.recentIncomes.map((income) => (
+              {reportIncomes.map((income) => (
                 <article
                   key={income.id}
                   className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-2xs"
@@ -566,9 +573,9 @@ export function MonthlyAccountabilityPage({
                       Itens discriminados na nota fiscal:
                     </p>
                     <ul className="space-y-1.5 rounded-xl border border-stone-200/90 bg-white p-3">
-                      {selectedReceipt.receiptItems.map((line) => (
+                      {(selectedReceipt.receiptItems ?? []).map((line, idx) => (
                         <li
-                          key={line}
+                          key={`${idx}-${line}`}
                           className="flex items-start gap-1.5 text-stone-700"
                         >
                           <Check

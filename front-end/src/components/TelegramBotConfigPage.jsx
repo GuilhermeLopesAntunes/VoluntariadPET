@@ -38,22 +38,38 @@ export function TelegramBotConfigPage({
 
   const [copiedCommand, setCopiedCommand] = useState(false)
   const [savedBanner, setSavedBanner] = useState(false)
+  const [configError, setConfigError] = useState('')
+  const [senderError, setSenderError] = useState('')
+  const [simulateError, setSimulateError] = useState('')
+  const [isSavingConfig, setIsSavingConfig] = useState(false)
+  const [isAddingSender, setIsAddingSender] = useState(false)
+  const [isSimulating, setIsSimulating] = useState(false)
+  const [isBotConfigured, setIsBotConfigured] = useState(false)
   const [webhookStatus, setWebhookStatus] = useState(
-    'Webhook ativo · Último ping há 2 min (HTTP 200 OK)',
+    'Aguardando verificação de configuração do bot',
   )
   const [simulatedReceiptSent, setSimulatedReceiptSent] = useState(false)
-
-  const pairingCommand = `/vincular VOLUNTARIAD-2026-FIN`
+  const [pairingCommand, setPairingCommand] = useState(
+    '/vincular VOLUNTARIAD-2026-FIN',
+  )
 
   useEffect(() => {
+    let cancelled = false
     api
       .getTelegramBotConfig()
       .then((cfg) => {
-        if (!cfg) return
+        if (cancelled || !cfg) return
+        setIsBotConfigured(Boolean(cfg.botUsername || cfg.webhookUrl))
+        setWebhookStatus(
+          cfg.webhookUrl
+            ? 'Webhook configurado no servidor'
+            : 'Webhook ainda não configurado',
+        )
         if (cfg.botUsername) setBotUsername(cfg.botUsername)
         if (cfg.botToken) setBotToken(cfg.botToken)
         if (cfg.groupChatId) setGroupChatId(cfg.groupChatId)
         if (cfg.webhookUrl) setWebhookUrl(cfg.webhookUrl)
+        if (cfg.pairingCommandCode) setPairingCommand(cfg.pairingCommandCode)
         if (typeof cfg.autoOcrEnabled === 'boolean') {
           setAutoOcrEnabled(cfg.autoOcrEnabled)
         }
@@ -70,7 +86,18 @@ export function TelegramBotConfigPage({
           setAuthorizedUsers(cfg.authorizedUsers)
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (cancelled) return
+        setIsBotConfigured(false)
+        setWebhookStatus('Bot ainda não configurado ou indisponível')
+        setConfigError(
+          err?.message ||
+            'Não foi possível carregar as configurações do bot do Telegram.',
+        )
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   async function handleCopyCommand() {
@@ -83,13 +110,15 @@ export function TelegramBotConfigPage({
     }
   }
 
-  function handleSaveConfig(event) {
+  async function handleSaveConfig(event) {
     event.preventDefault()
-    setSavedBanner(true)
-    setTimeout(() => setSavedBanner(false), 3500)
+    if (isSavingConfig) return
+    setIsSavingConfig(true)
+    setConfigError('')
+    setSavedBanner(false)
 
-    api
-      .updateTelegramBotConfig({
+    try {
+      const saved = await api.updateTelegramBotConfig({
         botUsername,
         botToken,
         groupChatId,
@@ -100,56 +129,88 @@ export function TelegramBotConfigPage({
         defaultCategoryKey,
         pairingCommandCode: pairingCommand,
       })
-      .catch(() => {})
+      if (saved?.pairingCommandCode) {
+        setPairingCommand(saved.pairingCommandCode)
+      }
+      setIsBotConfigured(Boolean(botUsername.trim() || webhookUrl.trim()))
+      setSavedBanner(true)
+      setTimeout(() => setSavedBanner(false), 3500)
+    } catch (err) {
+      setConfigError(
+        err?.message ||
+          'Não foi possível salvar as configurações do bot do Telegram.',
+      )
+    } finally {
+      setIsSavingConfig(false)
+    }
   }
 
   function handleTestWebhook() {
+    const trimmedUrl = webhookUrl.trim()
+    if (!trimmedUrl || !/^https:\/\/.+/.test(trimmedUrl)) {
+      setWebhookStatus(
+        'Informe uma URL HTTPS válida para o webhook antes de verificar.',
+      )
+      return
+    }
     setWebhookStatus(
-      'Conexão verificada agora mesmo com api.telegram.org · Webhook 100% operacional!',
+      'Formato da URL HTTPS válido · Salve as configurações e envie uma mensagem ao bot para testar em tempo real.',
     )
   }
 
-  function handleAddAuthorizedUser(event) {
+  async function handleAddAuthorizedUser(event) {
     event.preventDefault()
+    if (isAddingSender) return
     const cleanName = newUserName.trim()
     const cleanHandle = newTelegramHandle.trim()
-    if (!cleanName || !cleanHandle) return
+    if (!cleanName || !cleanHandle) {
+      setSenderError('Informe o nome e o @usuário do Telegram para autorizar.')
+      return
+    }
 
     const formattedHandle = cleanHandle.startsWith('@')
       ? cleanHandle
       : `@${cleanHandle}`
 
-    const optimisticUser = {
-      id: `tg-user-${Date.now()}`,
-      name: cleanName,
-      telegramUser: formattedHandle,
-      chatId: String(Math.floor(400000000 + Math.random() * 500000000)),
-      role: 'Envio de cupons via bot',
-    }
-
-    setAuthorizedUsers((prev) => [...prev, optimisticUser])
-    setNewUserName('')
-    setNewTelegramHandle('')
-
-    api
-      .addTelegramSender({
+    setIsAddingSender(true)
+    setSenderError('')
+    try {
+      const cfg = await api.addTelegramSender({
         name: cleanName,
         telegramUser: formattedHandle,
       })
-      .then((cfg) => {
-        if (Array.isArray(cfg?.authorizedUsers)) {
-          setAuthorizedUsers(cfg.authorizedUsers)
-        }
-      })
-      .catch(() => {})
+      if (Array.isArray(cfg?.authorizedUsers)) {
+        setAuthorizedUsers(cfg.authorizedUsers)
+      }
+      setNewUserName('')
+      setNewTelegramHandle('')
+    } catch (err) {
+      setSenderError(
+        err?.message || 'Não foi possível autorizar este voluntário no bot.',
+      )
+    } finally {
+      setIsAddingSender(false)
+    }
   }
 
-  function handleRemoveAuthorizedUser(id) {
-    setAuthorizedUsers((prev) => prev.filter((item) => item.id !== id))
-    api.removeTelegramSender(id).catch(() => {})
+  async function handleRemoveAuthorizedUser(id) {
+    setSenderError('')
+    try {
+      const cfg = await api.removeTelegramSender(id)
+      if (Array.isArray(cfg?.authorizedUsers)) {
+        setAuthorizedUsers(cfg.authorizedUsers)
+      } else {
+        setAuthorizedUsers((prev) => prev.filter((item) => item.id !== id))
+      }
+    } catch (err) {
+      setSenderError(
+        err?.message || 'Não foi possível remover o remetente autorizado.',
+      )
+    }
   }
 
-  function handleSimulateTelegramReceipt() {
+  async function handleSimulateTelegramReceipt() {
+    if (isSimulating) return
     const todayFormatted = new Date().toLocaleDateString('pt-BR')
     const activeSender =
       authorizedUsers[0]?.telegramUser || '@coordenacao_pet'
@@ -170,15 +231,27 @@ export function TelegramBotConfigPage({
       invoiceCode: `NFC-e #TG-${Math.floor(10000 + Math.random() * 89999)}`,
       destination: `Extraído automaticamente via OCR do Bot do Telegram (${activeSender})`,
       amount: 840.0,
-      verifiedBy: `${botUsername || '@VoluntariadPET_ContasBot'} · OCR Automático`,
+      verifiedBy: `${botUsername || 'Bot da ONG'} · OCR Automático`,
       receiptItems: [
         '6x Ração Super Premium 15kg — R$ 750,00',
         '30x Sachês úmidos recuperação — R$ 90,00',
       ],
     }
 
-    onSimulateBotExpense?.('', simulatedExpense, true)
-    setSimulatedReceiptSent(true)
+    setIsSimulating(true)
+    setSimulateError('')
+    setSimulatedReceiptSent(false)
+    try {
+      await onSimulateBotExpense?.('', simulatedExpense, true)
+      setSimulatedReceiptSent(true)
+    } catch (err) {
+      setSimulateError(
+        err?.message ||
+          'Simulação indisponível neste ambiente ou sem permissão.',
+      )
+    } finally {
+      setIsSimulating(false)
+    }
   }
 
   return (
@@ -195,12 +268,20 @@ export function TelegramBotConfigPage({
             <span>Voltar</span>
           </button>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-border bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+              isBotConfigured
+                ? 'border-brand-border bg-brand-soft text-brand'
+                : 'border-amber-200 bg-amber-50 text-amber-800'
+            }`}
+          >
             <span
-              className="h-1.5 w-1.5 rounded-full bg-brand"
+              className={`h-1.5 w-1.5 rounded-full ${
+                isBotConfigured ? 'bg-brand' : 'bg-amber-600'
+              }`}
               aria-hidden="true"
             />
-            <span>Bot conectado</span>
+            <span>{isBotConfigured ? 'Bot configurado' : 'Pendente'}</span>
           </span>
         </header>
 
@@ -464,6 +545,15 @@ export function TelegramBotConfigPage({
                 </div>
               </div>
 
+              {configError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {configError}
+                </div>
+              )}
+
               {savedBanner && (
                 <div className="flex items-center gap-2 rounded-xl border border-brand-border bg-brand-soft px-3.5 py-2.5 text-xs font-semibold text-brand">
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -581,11 +671,21 @@ export function TelegramBotConfigPage({
               />
               <button
                 type="submit"
-                className="inline-flex items-center justify-center rounded-xl bg-stone-100 px-2.5 py-2 text-xs font-bold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                disabled={isAddingSender}
+                aria-label="Autorizar remetente no Telegram"
+                className="inline-flex items-center justify-center rounded-xl bg-stone-100 px-2.5 py-2 text-xs font-bold text-stone-800 hover:bg-stone-200 disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 <Plus className="h-4 w-4 text-brand" aria-hidden="true" />
               </button>
             </form>
+            {senderError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+              >
+                {senderError}
+              </div>
+            )}
           </section>
 
           {/* Simulador de envio de cupom pelo Bot do Telegram */}
@@ -612,10 +712,19 @@ export function TelegramBotConfigPage({
               </div>
             </div>
 
+            {simulateError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+              >
+                {simulateError}
+              </div>
+            )}
+
             {simulatedReceiptSent && (
               <div className="space-y-2 rounded-xl border border-brand-border bg-white p-3 text-xs text-stone-800">
                 <p className="font-bold text-brand">
-                  Cupom recebido via {botUsername} e lançado em Nov/2026!
+                  Cupom recebido via {botUsername || 'Bot da ONG'} e lançado no mês atual!
                 </p>
                 <p className="text-stone-600">
                   R$ 840,00 (6x Ração 15kg + 30x Sachês) adicionado ao Painel da
@@ -636,11 +745,16 @@ export function TelegramBotConfigPage({
 
             <button
               type="button"
+              disabled={isSimulating}
               onClick={handleSimulateTelegramReceipt}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Simular envio de cupom fiscal pelo Bot</span>
+              <span>
+                {isSimulating
+                  ? 'Simulando recebimento...'
+                  : 'Simular envio de cupom fiscal pelo Bot'}
+              </span>
             </button>
           </section>
         </main>

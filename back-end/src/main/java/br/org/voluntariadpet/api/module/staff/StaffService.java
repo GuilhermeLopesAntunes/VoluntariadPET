@@ -203,14 +203,9 @@ public class StaffService {
         String ddi = (req.getDdi() == null || req.getDdi().isBlank()) ? "+55" : req.getDdi().trim();
         String phone = req.getPhone() == null ? "" : req.getPhone().trim();
         String digits = normalizeWhatsappDigits(ddi, phone);
+        boolean isPinRecovery = "RECUPERACAO_PIN".equalsIgnoreCase(req.getRequestType());
 
         StaffMember existing = findMemberByPhoneDigits(ddi, phone, digits).orElse(null);
-        if (existing != null && existing.isActive()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Já existe um membro ativo cadastrado com este WhatsApp. Use a aba 'Membros ativos' para gerenciar a conta."
-            );
-        }
 
         String pinHash;
         if (req.getRequestedPin() != null && !req.getRequestedPin().isBlank()) {
@@ -219,31 +214,49 @@ public class StaffService {
             throw new IllegalArgumentException("Solicitação sem PIN válido definido.");
         }
 
-        if (existing != null) {
+        if (isPinRecovery) {
+            if (existing == null || !existing.isActive()) {
+                throw new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Nenhuma conta ativa encontrada com este WhatsApp para redefinição de PIN."
+                );
+            }
             existing.setPinHash(pinHash);
             existing.setTokenVersion((existing.getTokenVersion() <= 0 ? 1 : existing.getTokenVersion()) + 1);
-            existing.setActive(true);
-            // Segurança: reativação via solicitação de acesso SEMPRE recomeça como VOLUNTEER (evita escalação silenciosa de ex-ADMIN)
-            existing.setSystemRole(StaffRole.VOLUNTEER);
-            if (req.getVolunteerName() != null && !req.getVolunteerName().isBlank()) {
-                existing.setName(req.getVolunteerName().trim());
-            }
-            if (req.getRequestedRole() != null && !req.getRequestedRole().isBlank()) {
-                existing.setRoles(req.getRequestedRole().trim());
-            }
             staffRepo.save(existing);
         } else {
-            staffRepo.save(StaffMember.builder()
-                    .name(req.getVolunteerName() != null && !req.getVolunteerName().isBlank() ? req.getVolunteerName().trim() : "Voluntário(a) Aprovado")
-                    .roles(req.getRequestedRole() != null && !req.getRequestedRole().isBlank() ? req.getRequestedRole().trim() : "Voluntário(a) · Equipe")
-                    .ddi(ddi)
-                    .phone(phone)
-                    .whatsappNumber(digits)
-                    .pinHash(pinHash)
-                    .systemRole(StaffRole.VOLUNTEER)
-                    .tokenVersion(1)
-                    .isActive(true)
-                    .build());
+            if (existing != null && existing.isActive()) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Já existe um membro ativo cadastrado com este WhatsApp. Use a aba 'Membros ativos' para gerenciar a conta."
+                );
+            }
+            if (existing != null) {
+                existing.setPinHash(pinHash);
+                existing.setTokenVersion((existing.getTokenVersion() <= 0 ? 1 : existing.getTokenVersion()) + 1);
+                existing.setActive(true);
+                // Segurança: reativação via solicitação de acesso SEMPRE recomeça como VOLUNTEER (evita escalação silenciosa de ex-ADMIN)
+                existing.setSystemRole(StaffRole.VOLUNTEER);
+                if (req.getVolunteerName() != null && !req.getVolunteerName().isBlank()) {
+                    existing.setName(req.getVolunteerName().trim());
+                }
+                if (req.getRequestedRole() != null && !req.getRequestedRole().isBlank()) {
+                    existing.setRoles(req.getRequestedRole().trim());
+                }
+                staffRepo.save(existing);
+            } else {
+                staffRepo.save(StaffMember.builder()
+                        .name(req.getVolunteerName() != null && !req.getVolunteerName().isBlank() ? req.getVolunteerName().trim() : "Voluntário(a) Aprovado")
+                        .roles(req.getRequestedRole() != null && !req.getRequestedRole().isBlank() ? req.getRequestedRole().trim() : "Voluntário(a) · Equipe")
+                        .ddi(ddi)
+                        .phone(phone)
+                        .whatsappNumber(digits)
+                        .pinHash(pinHash)
+                        .systemRole(StaffRole.VOLUNTEER)
+                        .tokenVersion(1)
+                        .isActive(true)
+                        .build());
+            }
         }
 
         if (reviewerStaffId != null && !reviewerStaffId.isBlank()) {
@@ -434,10 +447,14 @@ public class StaffService {
             MediaValidationUtil.validateImageOrDataUrl(req.photoUrl(), "foto de perfil");
         }
 
-        String storedPhotoUrl = req.photoUrl() != null
-                ? mediaStorageService.storeImageIfDataUrl(req.photoUrl(), "staff")
-                : null;
-        member.updateProfile(req.name(), req.roles(), storedPhotoUrl);
+        member.updateProfile(req.name(), req.roles(), null);
+        if (req.photoUrl() != null) {
+            if (req.photoUrl().isBlank()) {
+                member.setPhotoUrl(null);
+            } else {
+                member.setPhotoUrl(mediaStorageService.storeImageIfDataUrl(req.photoUrl(), "staff"));
+            }
+        }
         StaffMember saved = staffRepo.save(member);
         return toProfileResponse(saved);
     }

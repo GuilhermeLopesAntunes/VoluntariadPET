@@ -62,11 +62,14 @@ export function FairPenScannedPage({
   const [signatureDataUrl, setSignatureDataUrl] = useState(null)
 
   const [formError, setFormError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [completedResult, setCompletedResult] = useState(null)
 
-  const penTitle = pen.name
+  const penAnimals = pen?.animals ?? []
+
+  const penTitle = pen?.name
     ? `Cercadinho #${pen.number} · ${pen.name}`
-    : `Cercadinho #${pen.number}`
+    : `Cercadinho #${pen?.number ?? ''}`
 
   const activeStepNumber =
     adoptView === 'step-1'
@@ -194,7 +197,7 @@ export function FairPenScannedPage({
 
   async function handleConfirmAdoption(event) {
     event.preventDefault()
-    if (!selectedAnimal) return
+    if (!selectedAnimal || isSubmitting) return
 
     if (!acceptedClauses) {
       setFormError(
@@ -210,8 +213,10 @@ export function FairPenScannedPage({
       return
     }
 
+    setIsSubmitting(true)
+    setFormError('')
     try {
-      const protocol = await onAdoptAnimal?.(pen, selectedAnimal, {
+      const adoptionResp = await onAdoptAnimal?.(pen, selectedAnimal, {
         adopterName: adopterName.trim(),
         adopterCpf: adopterCpf.trim(),
         adopterPhone: formattedWhatsappDisplay.trim(),
@@ -226,9 +231,18 @@ export function FairPenScannedPage({
         },
       })
 
+      const resolvedProtocol =
+        typeof adoptionResp === 'string'
+          ? adoptionResp
+          : adoptionResp?.protocol
+      const resolvedHash =
+        typeof adoptionResp === 'object' && adoptionResp?.verificationHash
+          ? adoptionResp.verificationHash
+          : liveSha256Hash
+
       setCompletedResult({
-        protocol: protocol || `TERMO-${new Date().getFullYear()}-0001`,
-        sha256: liveSha256Hash,
+        protocol: resolvedProtocol || `TERMO-${new Date().getFullYear()}-0001`,
+        sha256: resolvedHash,
       })
       setAdoptView('success')
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -237,6 +251,8 @@ export function FairPenScannedPage({
         err?.message ||
           'Não foi possível confirmar a adoção. Verifique os dados e tente novamente.',
       )
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -874,9 +890,10 @@ export function FairPenScannedPage({
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                      disabled={isSubmitting}
+                      className="flex-1 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover active:scale-[0.99] disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
-                      Confirmar adoção
+                      {isSubmitting ? 'Registrando termo...' : 'Confirmar adoção'}
                     </button>
                   </div>
                 </form>
@@ -996,8 +1013,8 @@ export function FairPenScannedPage({
                   aria-hidden="true"
                 />
                 <span>
-                  {pen.animals.length}{' '}
-                  {pen.animals.length === 1
+                  {penAnimals.length}{' '}
+                  {penAnimals.length === 1
                     ? 'animal nesta baia'
                     : 'animais nesta baia'}
                 </span>
@@ -1035,9 +1052,9 @@ export function FairPenScannedPage({
               </span>
             </div>
 
-            {pen.animals.length > 0 ? (
+            {penAnimals.length > 0 ? (
               <div className="space-y-3.5">
-                {pen.animals.map((animal) => (
+                {penAnimals.map((animal) => (
                   <article
                     key={animal.id}
                     className="space-y-3.5 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-2xs"

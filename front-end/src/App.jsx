@@ -998,12 +998,20 @@ function App() {
 
   async function handleUpdateRescuedAnimal(animalId, updatedAnimal) {
     try {
-      // Evita salvar URL efêmera do build Vite (/assets/...) no MySQL
-      const safePhoto =
+      // Evita salvar URL efêmera do build/dev Vite (/assets/... ou /src/assets/...) no MySQL;
+      // se o usuário removeu a foto (null), envia '' para limpar explicitamente no back-end.
+      let safePhoto
+      if (updatedAnimal.photo === null) {
+        safePhoto = ''
+      } else if (
         typeof updatedAnimal.photo === 'string' &&
-        updatedAnimal.photo.startsWith('/assets/')
-          ? null
-          : updatedAnimal.photo
+        (updatedAnimal.photo.startsWith('/assets/') ||
+          updatedAnimal.photo.startsWith('/src/assets/'))
+      ) {
+        safePhoto = null
+      } else {
+        safePhoto = updatedAnimal.photo
+      }
 
       const saved = await api.updateAnimal(animalId, {
         ...updatedAnimal,
@@ -1016,7 +1024,7 @@ function App() {
       setFairPens((prev) =>
         prev.map((pen) => ({
           ...pen,
-          animals: pen.animals.map((pa) =>
+          animals: (pen.animals ?? []).map((pa) =>
             pa.animalId === animalId || pa.id === animalId
               ? {
                   ...pa,
@@ -1030,6 +1038,26 @@ function App() {
                   healthChecklist: hydrated.healthChecklist,
                 }
               : pa,
+          ),
+        })),
+      )
+      setFosterHomes((prev) =>
+        prev.map((home) => ({
+          ...home,
+          allocatedAnimals: (home.allocatedAnimals ?? []).map((alloc) =>
+            alloc.animalId === animalId || alloc.id === animalId
+              ? {
+                  ...alloc,
+                  name: hydrated.name,
+                  species: hydrated.species,
+                  sex: hydrated.sex,
+                  size: hydrated.size,
+                  weight: hydrated.weight,
+                  photo: hydrated.photo,
+                  story: hydrated.story,
+                  healthChecklist: hydrated.healthChecklist,
+                }
+              : alloc,
           ),
         })),
       )
@@ -1174,7 +1202,10 @@ function App() {
         destination: updatedExpense.destination,
         amount: updatedExpense.amount,
         verifiedBy: updatedExpense.verifiedBy,
-        receiptPhoto: updatedExpense.receiptPhoto,
+        receiptPhoto:
+          updatedExpense.receiptPhoto === null
+            ? ''
+            : updatedExpense.receiptPhoto,
         receiptItems: updatedExpense.receiptItems,
         sourceChannel: 'ADMIN_MANUAL',
       })
@@ -1341,7 +1372,10 @@ function App() {
         }),
       )
 
-      return savedAdoption?.term?.protocol || ''
+      return {
+        protocol: savedAdoption?.term?.protocol || '',
+        verificationHash: savedAdoption?.term?.verificationHash || '',
+      }
     } catch (err) {
       showToast(err?.message || 'Não foi possível confirmar a adoção.', 'error')
       throw err

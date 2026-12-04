@@ -46,6 +46,12 @@ class VoluntariadPetDomainTest {
         Assertions.assertTrue(code.contains("135.00"));
         Assertions.assertTrue(code.contains("6304"));
         Assertions.assertEquals(4, code.substring(code.indexOf("6304") + 4).length());
+
+        // Chave Pix acima do teto EMV de 77 bytes deve ser rejeitada em vez de gerar TLV de 3 dígitos inválido
+        String oversizedPixKey = "a".repeat(80) + "@ong.org";
+        Assertions.assertThrows(IllegalArgumentException.class, () -> PixBrCodeGenerator.generatePayload(
+                oversizedPixKey, "ONG", "Cidade", "TX1", BigDecimal.TEN
+        ));
     }
 
     @Test

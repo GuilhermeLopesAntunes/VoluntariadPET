@@ -26,6 +26,7 @@ export function StaffLoginPage({
   const [phone, setPhone] = useState('')
   const [pin, setPin] = useState(EMPTY_PIN)
   const [errorMessage, setErrorMessage] = useState('')
+  const [isLoggingIn, setIsLoggingIn] = useState(false)
   const [submitted, setSubmitted] = useState(false)
 
   const [activeDialog, setActiveDialog] = useState(null)
@@ -37,6 +38,7 @@ export function StaffLoginPage({
   const [confirmPin, setConfirmPin] = useState(EMPTY_PIN)
   const [dialogError, setDialogError] = useState('')
   const [dialogSuccess, setDialogSuccess] = useState(false)
+  const [isDialogSubmitting, setIsDialogSubmitting] = useState(false)
 
   function isValidPhone(formattedPhone, selectedDdi) {
     const digits = formattedPhone.replace(/\D/g, '')
@@ -45,6 +47,7 @@ export function StaffLoginPage({
 
   async function handleLoginSubmit(event) {
     event.preventDefault()
+    if (isLoggingIn) return
     const pinCode = pin.join('')
 
     if (!isValidPhone(phone, ddi)) {
@@ -60,9 +63,11 @@ export function StaffLoginPage({
     }
 
     setErrorMessage('')
-    setSubmitted(true)
+    setSubmitted(false)
+    setIsLoggingIn(true)
     try {
       const resp = await api.loginStaff({ ddi, phone, pin: pinCode })
+      setSubmitted(true)
       onLoginSuccess?.({
         staffId: resp.staffId,
         name: resp.name,
@@ -78,6 +83,8 @@ export function StaffLoginPage({
         err?.message ||
           'WhatsApp não autorizado ou PIN incorreto. Caso seja novo na equipe, solicite seu acesso abaixo.',
       )
+    } finally {
+      setIsLoggingIn(false)
     }
   }
 
@@ -101,15 +108,32 @@ export function StaffLoginPage({
 
   async function handleForgotSubmit(event) {
     event.preventDefault()
+    if (isDialogSubmitting) return
     if (!isValidPhone(dialogPhone, dialogDdi)) {
-      setDialogError('Informe um número de WhatsApp válido para receber o PIN.')
+      setDialogError('Informe um número de WhatsApp válido com DDD.')
       return
     }
 
+    const pinCode = newPin.join('')
+    const confirmCode = confirmPin.join('')
+
+    if (pinCode.length < 4 || confirmCode.length < 4) {
+      setDialogError('Defina e confirme o novo PIN numérico de 4 dígitos.')
+      return
+    }
+
+    if (pinCode !== confirmCode) {
+      setDialogError('Os PINs digitados não coincidem. Confira e tente novamente.')
+      return
+    }
+
+    setIsDialogSubmitting(true)
+    setDialogError('')
     try {
       await api.createAccessRequest({
         ddi: dialogDdi,
         phone: dialogPhone,
+        newPin: pinCode,
         requestType: 'RECUPERACAO_PIN',
       })
       setDialogError('')
@@ -119,11 +143,14 @@ export function StaffLoginPage({
         err?.message ||
           'Não foi possível enviar a solicitação. Verifique a conexão e tente novamente.',
       )
+    } finally {
+      setIsDialogSubmitting(false)
     }
   }
 
   async function handleFirstAccessSubmit(event) {
     event.preventDefault()
+    if (isDialogSubmitting) return
     if (!dialogName.trim()) {
       setDialogError('Informe seu nome completo para identificação pela coordenação.')
       return
@@ -146,6 +173,8 @@ export function StaffLoginPage({
       return
     }
 
+    setIsDialogSubmitting(true)
+    setDialogError('')
     try {
       await api.createAccessRequest({
         ddi: dialogDdi,
@@ -159,6 +188,8 @@ export function StaffLoginPage({
       setDialogSuccess(true)
     } catch (err) {
       setDialogError(err?.message || 'Não foi possível enviar a solicitação. Tente novamente.')
+    } finally {
+      setIsDialogSubmitting(false)
     }
   }
 
@@ -259,9 +290,10 @@ export function StaffLoginPage({
 
               <button
                 type="submit"
-                className="flex w-full items-center justify-center rounded-2xl bg-brand px-4 py-3.5 text-[0.95rem] font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                disabled={isLoggingIn}
+                className="flex w-full items-center justify-center rounded-2xl bg-brand px-4 py-3.5 text-[0.95rem] font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
-                Entrar
+                {isLoggingIn ? 'Verificando acesso...' : 'Entrar'}
               </button>
             </form>
           </section>
@@ -292,7 +324,7 @@ export function StaffLoginPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
             {activeDialog === 'forgot' && (
               <>
                 <div className="flex items-start justify-between gap-4">
@@ -322,8 +354,8 @@ export function StaffLoginPage({
                 </div>
 
                 <Dialog.Description className="mt-4 text-sm leading-relaxed text-stone-600">
-                  Informe o número de WhatsApp cadastrado na equipe para enviarmos um
-                  novo PIN temporário.
+                  Informe o WhatsApp cadastrado na equipe e defina um novo PIN de
+                  4 números. A coordenação aprovará a troca no painel de membros.
                 </Dialog.Description>
 
                 {dialogSuccess ? (
@@ -332,17 +364,17 @@ export function StaffLoginPage({
                       role="status"
                       className="rounded-xl border border-brand-border bg-brand-soft p-4 text-sm text-brand"
                     >
-                      Solicitação de recuperação de PIN registrada para{' '}
+                      Solicitação de troca de PIN registrada para{' '}
                       <span className="font-semibold tabular-nums">
                         {dialogDdi} {dialogPhone}
                       </span>
-                      . A coordenação da ONG já pode redefinir seu PIN no painel de membros.
+                      . Assim que um administrador aprovar, seu novo PIN já funcionará para entrar.
                     </div>
                     <div className="flex justify-end">
                       <Dialog.Close asChild>
                         <button
                           type="button"
-                          className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                          className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         >
                           Fechar
                         </button>
@@ -362,6 +394,26 @@ export function StaffLoginPage({
                       }}
                     />
 
+                    <PinInput
+                      idPrefix="forgot-new-pin"
+                      label="Novo PIN de 4 números"
+                      value={newPin}
+                      onChange={(next) => {
+                        setNewPin(next)
+                        setDialogError('')
+                      }}
+                    />
+
+                    <PinInput
+                      idPrefix="forgot-confirm-pin"
+                      label="Confirme o novo PIN"
+                      value={confirmPin}
+                      onChange={(next) => {
+                        setConfirmPin(next)
+                        setDialogError('')
+                      }}
+                    />
+
                     {dialogError && (
                       <div
                         role="alert"
@@ -373,9 +425,12 @@ export function StaffLoginPage({
 
                     <button
                       type="submit"
-                      className="w-full rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                      disabled={isDialogSubmitting}
+                      className="w-full rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
-                      Enviar PIN pelo WhatsApp
+                      {isDialogSubmitting
+                        ? 'Enviando solicitação...'
+                        : 'Solicitar troca de PIN'}
                     </button>
                   </form>
                 )}
@@ -524,9 +579,12 @@ export function StaffLoginPage({
 
                     <button
                       type="submit"
-                      className="w-full rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                      disabled={isDialogSubmitting}
+                      className="w-full rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
-                      Criar meu PIN
+                      {isDialogSubmitting
+                        ? 'Enviando solicitação...'
+                        : 'Criar meu PIN'}
                     </button>
                   </form>
                 )}

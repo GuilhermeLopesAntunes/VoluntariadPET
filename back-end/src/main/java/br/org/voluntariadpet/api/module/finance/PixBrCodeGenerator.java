@@ -29,6 +29,9 @@ public final class PixBrCodeGenerator {
             BigDecimal amount
     ) {
         String cleanKey = pixKey != null ? pixKey.trim() : ONG_CNPJ;
+        if (cleanKey.getBytes(StandardCharsets.UTF_8).length > 77) {
+            throw new IllegalArgumentException("A chave Pix excede o limite máximo EMV de 77 bytes.");
+        }
         String cleanName = sanitizeField(merchantName != null ? merchantName : ONG_BENEFICIARY, 25);
         String cleanCity = sanitizeField(merchantCity != null ? merchantCity : ONG_CITY, 15);
         String cleanTxid = sanitizeTxid(txid);
@@ -65,6 +68,11 @@ public final class PixBrCodeGenerator {
     private static String formatTlv(String tag, String val) {
         String safeVal = val != null ? val : "";
         int byteLen = safeVal.getBytes(StandardCharsets.UTF_8).length;
+        if (byteLen > 99) {
+            throw new IllegalArgumentException(
+                    "Campo Pix (tag " + tag + ") excede o limite máximo EMV de 99 bytes (" + byteLen + ")."
+            );
+        }
         return String.format("%s%02d%s", tag, byteLen, safeVal);
     }
 

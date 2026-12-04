@@ -79,6 +79,7 @@ export function PublicAdoptionCatalogPage({
   const [signatureDataUrl, setSignatureDataUrl] = useState(null)
 
   const [formError, setFormError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [completedResult, setCompletedResult] = useState(null)
 
   const activeStepNumber =
@@ -221,7 +222,7 @@ export function PublicAdoptionCatalogPage({
 
   async function handleConfirmAdoption(event) {
     event.preventDefault()
-    if (!selectedAnimal) return
+    if (!selectedAnimal || isSubmitting) return
 
     if (!acceptedClauses) {
       setFormError(
@@ -252,12 +253,23 @@ export function PublicAdoptionCatalogPage({
       },
     }
 
+    setIsSubmitting(true)
+    setFormError('')
     try {
-      const protocol = await onAdoptAnimal?.(selectedAnimal, adopterPayload)
+      const adoptionResp = await onAdoptAnimal?.(selectedAnimal, adopterPayload)
+
+      const resolvedProtocol =
+        typeof adoptionResp === 'string'
+          ? adoptionResp
+          : adoptionResp?.protocol
+      const resolvedHash =
+        typeof adoptionResp === 'object' && adoptionResp?.verificationHash
+          ? adoptionResp.verificationHash
+          : liveSha256Hash
 
       setCompletedResult({
-        protocol: protocol || `TERMO-${new Date().getFullYear()}-0001`,
-        sha256: liveSha256Hash,
+        protocol: resolvedProtocol || `TERMO-${new Date().getFullYear()}-0001`,
+        sha256: resolvedHash,
       })
       setAdoptView('success')
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -266,6 +278,8 @@ export function PublicAdoptionCatalogPage({
         err?.message ||
           'Não foi possível confirmar a adoção. Verifique os dados e tente novamente.',
       )
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -938,9 +952,10 @@ export function PublicAdoptionCatalogPage({
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                      disabled={isSubmitting}
+                      className="flex-1 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover active:scale-[0.99] disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
-                      Confirmar adoção
+                      {isSubmitting ? 'Registrando termo...' : 'Confirmar adoção'}
                     </button>
                   </div>
                 </form>

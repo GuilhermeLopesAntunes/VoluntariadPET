@@ -30,11 +30,13 @@ export function RegisterRescuedAnimalPage({
 }) {
   const [formValue, setFormValue] = useState(INITIAL_ANIMAL_FORM)
   const [errorMessage, setErrorMessage] = useState('')
+  const [isRegistering, setIsRegistering] = useState(false)
   const [createdAnimal, setCreatedAnimal] = useState(null)
 
   const [editingPet, setEditingPet] = useState(null)
   const [editFormValue, setEditFormValue] = useState(INITIAL_ANIMAL_FORM)
   const [editError, setEditError] = useState('')
+  const [isEditing, setIsEditing] = useState(false)
   const [confirmDeletePet, setConfirmDeletePet] = useState(null)
 
   function handleOpenEditPet(pet) {
@@ -54,9 +56,9 @@ export function RegisterRescuedAnimalPage({
     setEditError('')
   }
 
-  function handleEditSubmit(event) {
+  async function handleEditSubmit(event) {
     event.preventDefault()
-    if (!editingPet) return
+    if (!editingPet || isEditing) return
     const cleanName = editFormValue.name.trim()
     if (!cleanName) {
       setEditError('Informe o nome do animal.')
@@ -73,12 +75,23 @@ export function RegisterRescuedAnimalPage({
       story: editFormValue.story.trim(),
       healthChecklist: editFormValue.healthChecklist ?? [],
     }
-    onUpdateAnimal?.(editingPet.id, updated)
-    setEditingPet(null)
+    setIsEditing(true)
+    setEditError('')
+    try {
+      await onUpdateAnimal?.(editingPet.id, updated)
+      setEditingPet(null)
+    } catch (err) {
+      setEditError(
+        err?.message || 'Não foi possível salvar as alterações do animal.',
+      )
+    } finally {
+      setIsEditing(false)
+    }
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+    if (isRegistering) return
 
     const cleanName = formValue.name.trim()
     if (!cleanName) {
@@ -96,14 +109,23 @@ export function RegisterRescuedAnimalPage({
       weight: (formValue.weight ?? '').trim(),
       story:
         formValue.story.trim() ||
-        'Animal resgatado pela equipe do VoluntariadPET e em acompanhamento sanitário.',
+        'Animal resgatado pela equipe da ONG e em acompanhamento sanitário.',
       healthChecklist: formValue.healthChecklist ?? [],
     }
 
-    onRegisterAnimal?.(newAnimal)
-    setCreatedAnimal(newAnimal)
+    setIsRegistering(true)
     setErrorMessage('')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    try {
+      const saved = await onRegisterAnimal?.(newAnimal)
+      setCreatedAnimal(saved?.id ? saved : newAnimal)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      setErrorMessage(
+        err?.message || 'Não foi possível cadastrar o animal resgatado.',
+      )
+    } finally {
+      setIsRegistering(false)
+    }
   }
 
   function handleCreateAnother() {
@@ -266,10 +288,15 @@ export function RegisterRescuedAnimalPage({
 
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                disabled={isRegistering}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 <PawPrint className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Salvar animal resgatado na base</span>
+                <span>
+                  {isRegistering
+                    ? 'Salvando animal...'
+                    : 'Salvar animal resgatado na base'}
+                </span>
               </button>
             </form>
           )}
@@ -411,9 +438,10 @@ export function RegisterRescuedAnimalPage({
                 </Dialog.Close>
                 <button
                   type="submit"
-                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                  disabled={isEditing}
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
-                  Salvar alterações
+                  {isEditing ? 'Salvando...' : 'Salvar alterações'}
                 </button>
               </div>
             </form>

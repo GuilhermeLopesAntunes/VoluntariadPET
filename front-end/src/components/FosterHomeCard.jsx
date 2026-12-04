@@ -135,7 +135,7 @@ export function FosterHomeCard({ home, onSelect, onEdit, onDelete }) {
         aria-label="Perfil de animais aceitos"
         className="flex flex-wrap gap-1.5"
       >
-        {home.tags.map((tag) => (
+        {(home?.tags ?? []).map((tag) => (
           <li
             key={tag.label}
             className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
