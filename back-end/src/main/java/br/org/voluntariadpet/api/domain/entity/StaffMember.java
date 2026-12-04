@@ -42,6 +42,7 @@ public class StaffMember {
 
     private String phone;
 
+    @Column(unique = true, length = 32)
     private String whatsappNumber;
 
     private String pinHash;

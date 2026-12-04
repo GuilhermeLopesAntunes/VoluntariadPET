@@ -4,10 +4,14 @@ const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_URL || ''
 const ENV_TENANT_ID = (import.meta.env.VITE_TENANT_ID || '').trim().toLowerCase()
 const SESSION_STORAGE_TENANT_KEY = 'voluntariadpet_active_tenant'
 
-export function resolveActiveTenantId() {
+export function resolveActiveTenantId(searchOverride) {
   if (typeof window !== 'undefined') {
     try {
-      const params = new URLSearchParams(window.location.search)
+      const searchStr =
+        typeof searchOverride === 'string'
+          ? searchOverride
+          : window.location.search
+      const params = new URLSearchParams(searchStr)
       const fromUrl = (params.get('ong') || params.get('tenant') || '')
         .trim()
         .toLowerCase()

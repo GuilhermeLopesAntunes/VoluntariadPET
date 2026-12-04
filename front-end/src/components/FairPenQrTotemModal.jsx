@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import QRCode from 'qrcode'
 import { SHELTER_DISPLAY_NAME } from '../data/fairQrData'
+import { resolveActiveTenantId } from '../services/api'
 import { sanitizeHexColor } from '../theme'
 import { QrCodeSvg } from './QrCodeSvg'
 
@@ -21,7 +22,16 @@ function getPenScannableUrl(pen) {
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : 'https://voluntariadpet.org'
-  return `${origin}/?baia=${encodeURIComponent(pen.number)}`
+  const activeTenant = resolveActiveTenantId()
+  try {
+    const url = new URL(`/feira/baia/${encodeURIComponent(pen.number)}`, origin)
+    if (activeTenant) {
+      url.searchParams.set('ong', activeTenant)
+    }
+    return url.toString()
+  } catch {
+    return `${origin}/feira/baia/${encodeURIComponent(pen.number)}`
+  }
 }
 
 function QrMatrixSvg({ url, className = 'h-full w-full' }) {

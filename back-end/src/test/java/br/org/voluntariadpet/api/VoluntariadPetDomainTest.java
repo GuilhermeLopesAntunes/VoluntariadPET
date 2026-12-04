@@ -282,4 +282,25 @@ class VoluntariadPetDomainTest {
         Assertions.assertEquals("***.***.***-09", FairAdoptionService.maskCpfForLgpd("123.456.789-09"));
         Assertions.assertEquals("***.***.***-**", FairAdoptionService.maskCpfForLgpd(null));
     }
+
+    @Test
+    void shouldInitializeSingleTenantWhenTenantsJsonIsBlankAndParseBrazilianTelegramAmounts() {
+        TenantProperties singleProps = new TenantProperties(
+                "",
+                "eusalvo",
+                "jdbc:mysql://localhost:3306/defaultdb",
+                new ObjectMapper()
+        );
+        singleProps.init();
+        Assertions.assertEquals(1, singleProps.getTenants().size());
+        Assertions.assertEquals("eusalvo", singleProps.getDefaultTenantId());
+
+        Assertions.assertEquals(0, BigDecimal.valueOf(1250.00).compareTo(
+                FinanceTransparencyService.parseTelegramAmount("Cupom ração R$ 1.250,00 pago hoje")));
+        Assertions.assertEquals(0, BigDecimal.valueOf(420.50).compareTo(
+                FinanceTransparencyService.parseTelegramAmount("Vacinas 420,50")));
+        Assertions.assertEquals(0, BigDecimal.valueOf(840.00).compareTo(
+                FinanceTransparencyService.parseTelegramAmount("Total 840.00")));
+        Assertions.assertNull(FinanceTransparencyService.parseTelegramAmount("Oi pessoal, bom dia!"));
+    }
 }

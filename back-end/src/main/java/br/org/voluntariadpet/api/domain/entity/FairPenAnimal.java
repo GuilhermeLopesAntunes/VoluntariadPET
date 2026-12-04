@@ -33,7 +33,7 @@ public class FairPenAnimal {
     private FairPen fairPen;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "animal_id")
+    @JoinColumn(name = "animal_id", unique = true)
     private RescuedAnimal animal;
 
     private String differentiation;

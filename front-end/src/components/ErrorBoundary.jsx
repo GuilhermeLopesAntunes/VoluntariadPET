@@ -25,7 +25,10 @@ export class ErrorBoundary extends Component {
   handleGoHome = () => {
     this.setState({ hasError: false, errorMessage: '' })
     if (typeof window !== 'undefined') {
-      window.location.assign('/')
+      const params = new URLSearchParams(window.location.search)
+      const ong = params.get('ong') || params.get('tenant')
+      const target = ong ? `/?ong=${encodeURIComponent(ong)}` : '/'
+      window.location.assign(target)
     }
   }
 

@@ -34,11 +34,11 @@ public class PetCheckIn {
     @Id
     private String id;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "adoption_record_id")
     private AdoptionRecord adoptionRecord;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "animal_id")
     private RescuedAnimal animal;
 

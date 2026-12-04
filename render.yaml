@@ -10,11 +10,17 @@ services:
       - key: SERVER_PORT
         value: "8080"
       - key: JAVA_OPTS
-        value: "-Xms128m -Xmx320m -XX:+UseSerialGC"
+        value: "-XX:MaxRAMPercentage=55.0 -XX:+UseSerialGC"
       - key: SPRING_JPA_HIBERNATE_DDL_AUTO
         value: "update"
       - key: APP_DEMO_ENABLED
-        value: "true"
+        value: "false"
+      - key: APP_BOOTSTRAP_ADMIN_PHONE
+        sync: false
+      - key: APP_BOOTSTRAP_ADMIN_PIN
+        sync: false
+      - key: APP_TELEGRAM_WEBHOOK_SECRET
+        sync: false
       - key: SWAGGER_ENABLED
         value: "false"
       - key: APP_TENANTS_DEFAULT_ID

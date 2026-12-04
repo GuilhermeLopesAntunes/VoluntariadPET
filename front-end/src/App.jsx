@@ -35,6 +35,7 @@ import { INITIAL_RESCUED_ANIMALS } from './data/fosterHomesData'
 import {
   api,
   getAuthSessionStorageKey,
+  resolveActiveTenantId,
   setUnauthorizedHandler,
 } from './services/api'
 import { applyBrandColor, applySiteFavicon } from './theme'
@@ -90,8 +91,6 @@ const LOCAL_PHOTO_BY_ANIMAL_ID = new Map(
   INITIAL_RESCUED_ANIMALS.map((a) => [a.id, a.photo]),
 )
 
-const SESSION_STORAGE_AUTH_KEY = getAuthSessionStorageKey()
-
 function hydratePhoto(record) {
   if (!record) return record
   const canonicalId = record.animalId || record.id
@@ -117,12 +116,13 @@ function hydrateFosterHomes(homes) {
 
 function loadAuthSession() {
   if (typeof window === 'undefined') return null
+  const key = getAuthSessionStorageKey()
   try {
-    const raw = window.sessionStorage.getItem(SESSION_STORAGE_AUTH_KEY)
+    const raw = window.sessionStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw)
     if (!parsed?.token) {
-      window.sessionStorage.removeItem(SESSION_STORAGE_AUTH_KEY)
+      window.sessionStorage.removeItem(key)
       return null
     }
     return parsed
@@ -133,9 +133,10 @@ function loadAuthSession() {
 
 function persistAuthSession(sessionData) {
   if (typeof window === 'undefined') return
+  const key = getAuthSessionStorageKey()
   try {
     if (!sessionData) {
-      window.sessionStorage.removeItem(SESSION_STORAGE_AUTH_KEY)
+      window.sessionStorage.removeItem(key)
       return
     }
     // Não persiste foto Base64 pesada no sessionStorage (evita QuotaExceededError)
@@ -147,13 +148,17 @@ function persistAuthSession(sessionData) {
       whatsapp: sessionData.whatsapp || '',
       token: sessionData.token,
     }
-    window.sessionStorage.setItem(
-      SESSION_STORAGE_AUTH_KEY,
-      JSON.stringify(compact),
-    )
+    window.sessionStorage.setItem(key, JSON.stringify(compact))
   } catch {
     // ignore storage quota error
   }
+}
+
+function buildTenantQuerySuffix(search) {
+  if (!search) return ''
+  const params = new URLSearchParams(search)
+  const ong = (params.get('ong') || params.get('tenant') || '').trim()
+  return ong ? `?ong=${encodeURIComponent(ong)}` : ''
 }
 
 function FairPenRouteView({
@@ -164,8 +169,10 @@ function FairPenRouteView({
   onOpenAdoptionJourney,
 }) {
   const { baiaNumber } = useParams()
-  const decodedBaia = baiaNumber ? decodeURIComponent(baiaNumber).trim() : ''
+  // useParams() do react-router-dom v7 já entrega o parâmetro decodificado (evita URIError em %25)
+  const decodedBaia = (baiaNumber || '').trim()
   const [scannedPenState, setScannedPenState] = useState({
+    baia: decodedBaia,
     loading: Boolean(decodedBaia),
     pen: null,
     notFound: !decodedBaia,
@@ -181,17 +188,28 @@ function FairPenRouteView({
         if (cancelled) return
         if (pen?.id) {
           setScannedPenState({
+            baia: decodedBaia,
             loading: false,
             pen: { ...pen, animals: (pen.animals ?? []).map(hydratePhoto) },
             notFound: false,
           })
         } else {
-          setScannedPenState({ loading: false, pen: null, notFound: true })
+          setScannedPenState({
+            baia: decodedBaia,
+            loading: false,
+            pen: null,
+            notFound: true,
+          })
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setScannedPenState({ loading: false, pen: null, notFound: true })
+          setScannedPenState({
+            baia: decodedBaia,
+            loading: false,
+            pen: null,
+            notFound: true,
+          })
         }
       })
 
@@ -200,8 +218,12 @@ function FairPenRouteView({
     }
   }, [decodedBaia])
 
+  const isLoading =
+    Boolean(decodedBaia) &&
+    (scannedPenState.loading || scannedPenState.baia !== decodedBaia)
+
   async function handleAdoptFromPen(pen, penAnimal, adopterInfo) {
-    const protocol = await onAdoptAnimal(pen, penAnimal, adopterInfo)
+    const result = await onAdoptAnimal(pen, penAnimal, adopterInfo)
     const canonicalAnimalId = penAnimal.animalId || penAnimal.id
     setScannedPenState((prev) =>
       prev.pen
@@ -219,10 +241,10 @@ function FairPenRouteView({
           }
         : prev,
     )
-    return protocol
+    return result
   }
 
-  if (scannedPenState.loading) {
+  if (isLoading) {
     return (
       <div className="mx-auto flow-root min-h-dvh max-w-md">
         <div className="mx-[16px] my-[24px] flex min-h-[60dvh] flex-col items-center justify-center gap-3 text-center">
@@ -277,6 +299,7 @@ function FairPenRouteView({
 
   return (
     <FairPenScannedPage
+      key={decodedBaia}
       pen={scannedPenState.pen}
       branding={branding}
       onBack={onBack}
@@ -314,10 +337,25 @@ function App() {
   const navigate = useNavigate()
   const location = useLocation()
 
+  const activeTenantId = useMemo(
+    () => resolveActiveTenantId(location.search),
+    [location.search],
+  )
+  const tenantSearch = useMemo(
+    () => buildTenantQuerySuffix(location.search),
+    [location.search],
+  )
+  const withTenantSearch = useCallback(
+    (path) => `${path}${tenantSearch}`,
+    [tenantSearch],
+  )
+
   const [staffSession, setStaffSession] = useState(() => loadAuthSession())
   const [homeTab, setHomeTab] = useState('inicio')
   const [isInitialLoading, setIsInitialLoading] = useState(true)
   const [toast, setToast] = useState(null)
+  const unauthorizedHandlingRef = useRef(false)
+  const staffSessionActiveRef = useRef(Boolean(loadAuthSession()?.token))
 
   const [staffProfile, setStaffProfile] = useState(() => {
     const saved = loadAuthSession()
@@ -458,22 +496,31 @@ function App() {
   // Handler global para 401 Unauthorized (sessão expirada ou revogada no back-end)
   useEffect(() => {
     setUnauthorizedHandler((msg) => {
+      if (unauthorizedHandlingRef.current) return
+      unauthorizedHandlingRef.current = true
+      staffSessionActiveRef.current = false
       setStaffSession(null)
       persistAuthSession(null)
       setFosterHomes([])
       setAdoptedPets([])
       setSosAlerts([])
       setRecentChecks([])
-      navigate('/equipe/login', { replace: true })
-      showToast(
-        msg || 'Sua sessão expirou ou foi encerrada. Faça login novamente.',
-        'error',
-      )
+      // Só redireciona para /equipe/login e exibe toast se o usuário estiver na área da equipe
+      if (location.pathname.startsWith('/equipe')) {
+        navigate(withTenantSearch('/equipe/login'), { replace: true })
+        showToast(
+          msg || 'Sua sessão expirou ou foi encerrada. Faça login novamente.',
+          'error',
+        )
+      }
+      setTimeout(() => {
+        unauthorizedHandlingRef.current = false
+      }, 1500)
     })
     return () => setUnauthorizedHandler(null)
-  }, [navigate, showToast])
+  }, [location.pathname, navigate, showToast, withTenantSearch])
 
-  // Carga inicial: limpa localStorage legado e carrega dados públicos (+ equipe se autenticado)
+  // Carga inicial e recarga automática se o tenant (?ong=) mudar na mesma aba
   useEffect(() => {
     let cancelled = false
     if (typeof window !== 'undefined') {
@@ -486,16 +533,26 @@ function App() {
       })
     }
 
-    const hasToken = Boolean(loadAuthSession()?.token)
+    const tenantSession = loadAuthSession()
+    const hasToken = Boolean(tenantSession?.token)
+    staffSessionActiveRef.current = hasToken
+
     fetchPublicSnapshot()
       .then((pub) => {
         if (cancelled) return
+        setStaffSession(tenantSession)
         applyPublicSnapshot(pub)
         if (hasToken) {
           return fetchStaffSnapshot().then((staff) => {
-            if (!cancelled) applyStaffSnapshot(staff)
+            if (!cancelled && staffSessionActiveRef.current) {
+              applyStaffSnapshot(staff)
+            }
           })
         }
+        setFosterHomes([])
+        setAdoptedPets([])
+        setSosAlerts([])
+        setRecentChecks([])
         return null
       })
       .finally(() => {
@@ -507,19 +564,20 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [applyPublicSnapshot, applyStaffSnapshot])
+  }, [activeTenantId, applyPublicSnapshot, applyStaffSnapshot])
 
-  // Redirecionamento compatível para QR Codes legados /?baia=XX -> /feira/baia/XX
+  // Redirecionamento compatível para QR Codes legados /?baia=XX -> /feira/baia/XX (preservando ?ong=)
   useEffect(() => {
     if (location.pathname !== '/') return
     const params = new URLSearchParams(location.search)
     const baiaParam = params.get('baia')?.trim()
     if (baiaParam) {
-      navigate(`/feira/baia/${encodeURIComponent(baiaParam)}`, {
-        replace: true,
-      })
+      navigate(
+        withTenantSearch(`/feira/baia/${encodeURIComponent(baiaParam)}`),
+        { replace: true },
+      )
     }
-  }, [location.pathname, location.search, navigate])
+  }, [location.pathname, location.search, navigate, withTenantSearch])
 
   const staffRole =
     staffSession?.systemRole || staffProfile.systemRole || 'VOLUNTEER'
@@ -536,11 +594,18 @@ function App() {
       }
       const targetPath = VIEW_PATHS[guardedView] || '/'
       if (location.pathname !== targetPath) {
-        navigate(targetPath, { replace })
+        navigate(withTenantSearch(targetPath), { replace })
       }
       window.scrollTo({ top: 0, behavior: 'smooth' })
     },
-    [isStaffAdmin, location.pathname, navigate, showToast, staffSession?.token],
+    [
+      isStaffAdmin,
+      location.pathname,
+      navigate,
+      showToast,
+      staffSession?.token,
+      withTenantSearch,
+    ],
   )
 
   async function handleResetDemoData() {
@@ -687,6 +752,7 @@ function App() {
   }
 
   async function handleStaffLoginSuccess(sessionData) {
+    staffSessionActiveRef.current = true
     setStaffSession(sessionData)
     persistAuthSession(sessionData)
     if (sessionData?.name) {
@@ -698,10 +764,12 @@ function App() {
         photo: sessionData.photo ?? null,
       })
     }
-    navigate('/equipe', { replace: true })
+    navigate(withTenantSearch('/equipe'), { replace: true })
     window.scrollTo({ top: 0, behavior: 'smooth' })
     const staffSnap = await fetchStaffSnapshot()
-    applyStaffSnapshot(staffSnap)
+    if (staffSessionActiveRef.current) {
+      applyStaffSnapshot(staffSnap)
+    }
   }
 
   async function handleUpdateStaffProfile(nextProfile) {
@@ -740,6 +808,7 @@ function App() {
   }
 
   function handleStaffLogout() {
+    staffSessionActiveRef.current = false
     setStaffSession(null)
     persistAuthSession(null)
     setFosterHomes([])
@@ -747,7 +816,7 @@ function App() {
     setSosAlerts([])
     setRecentChecks([])
     setHomeTab('inicio')
-    navigate('/', { replace: true })
+    navigate(withTenantSearch('/'), { replace: true })
   }
 
   function handleOpenAccountability(returnView = 'home') {
@@ -1401,15 +1470,19 @@ function App() {
     return isStaffAuthenticated ? (
       element
     ) : (
-      <Navigate to="/equipe/login" replace />
+      <Navigate to={withTenantSearch('/equipe/login')} replace />
     )
   }
 
   function guardAdminRoute(element) {
     if (!isStaffAuthenticated) {
-      return <Navigate to="/equipe/login" replace />
+      return <Navigate to={withTenantSearch('/equipe/login')} replace />
     }
-    return isStaffAdmin ? element : <Navigate to="/equipe" replace />
+    return isStaffAdmin ? (
+      element
+    ) : (
+      <Navigate to={withTenantSearch('/equipe')} replace />
+    )
   }
 
   const homeElement = (
@@ -1561,7 +1634,7 @@ function App() {
           path="/equipe/login"
           element={
             isStaffAuthenticated ? (
-              <Navigate to="/equipe" replace />
+              <Navigate to={withTenantSearch('/equipe')} replace />
             ) : (
               <StaffLoginPage
                 onBack={handleBackToHome}
@@ -1744,7 +1817,10 @@ function App() {
           )}
         />
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route
+          path="*"
+          element={<Navigate to={withTenantSearch('/')} replace />}
+        />
       </Routes>
     </>
   )
