@@ -28,6 +28,7 @@ import { WhatsAppInput } from './WhatsAppInput'
 export function FosterHomesPage({
   onBack,
   isAdmin = true,
+  branding,
   homes: externalHomes,
   onHomesChange,
   animals: externalAnimals,
@@ -519,6 +520,7 @@ export function FosterHomesPage({
                 <FosterHomeCard
                   key={home.id}
                   home={home}
+                  ongName={branding?.ongName}
                   onSelect={handleOpenAllocate}
                   onEdit={isAdmin ? handleOpenEditHome : undefined}
                   onDelete={

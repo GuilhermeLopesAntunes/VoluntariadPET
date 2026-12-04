@@ -501,8 +501,13 @@ public class StaffService {
         if (req.iconName() != null && !req.iconName().isBlank()) {
             cfg.setIconName(req.iconName().trim());
         }
-        String storedLogoUrl = mediaStorageService.storeImageIfDataUrl(req.customLogoUrl(), "branding");
-        cfg.setCustomLogoUrl(storedLogoUrl);
+        if (req.customLogoUrl() != null) {
+            if (req.customLogoUrl().isBlank()) {
+                cfg.setCustomLogoUrl(null);
+            } else {
+                cfg.setCustomLogoUrl(mediaStorageService.storeImageIfDataUrl(req.customLogoUrl(), "branding"));
+            }
+        }
         if (req.heroTitle() != null && !req.heroTitle().isBlank()) {
             cfg.setHeroTitle(req.heroTitle().trim());
         }

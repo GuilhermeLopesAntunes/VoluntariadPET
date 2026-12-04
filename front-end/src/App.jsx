@@ -612,7 +612,7 @@ function App() {
     try {
       await api.resetDemoData()
       await syncAllFromBackend(Boolean(staffSession?.token))
-      showToast('Dados iniciais de demonstração restaurados no MySQL.')
+      showToast('Dados iniciais de demonstração restaurados com sucesso.')
     } catch (err) {
       showToast(
         err?.message || 'Não foi possível restaurar os dados iniciais.',
@@ -1054,7 +1054,7 @@ function App() {
       if (saved?.id) {
         setRescuedAnimals((prev) => [hydratePhoto(saved), ...prev])
       }
-      showToast('Animal resgatado cadastrado no MySQL!')
+      showToast('Animal resgatado cadastrado com sucesso!')
       return saved
     } catch (err) {
       showToast(
@@ -1700,6 +1700,7 @@ function App() {
             <FosterHomesPage
               onBack={handleBackToStaffMenu}
               isAdmin={isStaffAdmin}
+              branding={branding}
               homes={fosterHomes}
               onHomesChange={(updater) =>
                 setFosterHomes((prev) =>
@@ -1762,6 +1763,7 @@ function App() {
           element={guardStaffRoute(
             <PostAdoptionAlertsPage
               onBack={handleBackToStaffMenu}
+              branding={branding}
               sosAlerts={sosAlerts}
               recentChecks={recentChecks}
               onResolveSosAlert={handleResolveSosAlert}
@@ -1809,7 +1811,7 @@ function App() {
           path="/equipe/personalizar"
           element={guardAdminRoute(
             <OngBrandingPage
-              key={`${branding.ongName}-${branding.primaryColor}`}
+              key={isInitialLoading ? 'branding-loading' : 'branding-ready'}
               onBack={handleBackToStaffMenu}
               branding={branding}
               onSaveBranding={handleSaveBranding}

@@ -726,7 +726,7 @@ export function SponsorshipQuotasPage({
                     <button
                       type="button"
                       aria-label="Fechar"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       <X className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -932,13 +932,13 @@ export function SponsorshipQuotasPage({
                           </button>
 
                           <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px]">
-                            <span className="font-mono font-semibold text-stone-700">
+                            <span className="min-w-0 flex-1 break-all font-mono font-semibold text-stone-700">
                               Chave Pix: {selectedPixInfo.pixKeyDisplay}
                             </span>
                             <button
                               type="button"
                               onClick={handleCopyPixKey}
-                              className="inline-flex items-center gap-1 font-bold text-brand hover:underline cursor-pointer"
+                              className="inline-flex shrink-0 items-center gap-1 font-bold text-brand hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                             >
                               {copiedPixKey ? (
                                 <>
@@ -976,7 +976,7 @@ export function SponsorshipQuotasPage({
                       <Dialog.Close asChild>
                         <button
                           type="button"
-                          className="rounded-xl bg-stone-100 px-3.5 py-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                          className="rounded-xl bg-stone-100 px-3.5 py-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         >
                           Cancelar
                         </button>

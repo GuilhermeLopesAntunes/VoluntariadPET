@@ -74,7 +74,12 @@ export async function compressImageFile(
   canvas.height = targetHeight
   const ctx = canvas.getContext('2d')
   if (!ctx) {
-    return rawDataUrl
+    if (rawDataUrl.length * 0.75 <= maxBytes) {
+      return rawDataUrl
+    }
+    throw new Error(
+      'Não foi possível comprimir a imagem neste navegador. Escolha um arquivo menor.',
+    )
   }
 
   // Fundo branco para JPEG caso a imagem original tenha transparência
@@ -91,6 +96,11 @@ export async function compressImageFile(
     if (pngUrl.length * 0.75 <= maxBytes) {
       return pngUrl
     }
+    // Repinta fundo branco antes do fallback JPEG para transparência não virar preto
+    ctx.clearRect(0, 0, targetWidth, targetHeight)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, targetWidth, targetHeight)
+    ctx.drawImage(img, 0, 0, targetWidth, targetHeight)
   }
 
   // Reduz qualidade iterativamente até ficar dentro de maxBytes

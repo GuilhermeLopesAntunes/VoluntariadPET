@@ -19,6 +19,9 @@ import br.org.voluntariadpet.api.module.finance.PixBrCodeGenerator;
 import br.org.voluntariadpet.api.module.postadoption.PostAdoptionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -302,5 +305,25 @@ class VoluntariadPetDomainTest {
         Assertions.assertEquals(0, BigDecimal.valueOf(840.00).compareTo(
                 FinanceTransparencyService.parseTelegramAmount("Total 840.00")));
         Assertions.assertNull(FinanceTransparencyService.parseTelegramAmount("Oi pessoal, bom dia!"));
+    }
+
+    @Test
+    void shouldRejectSpoofedMagicBytesAndUntrustedHttpAndFormatPastAdoptionDate() {
+        String validPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        Assertions.assertDoesNotThrow(() -> MediaValidationUtil.validateImageOrDataUrl(validPng, "logo"));
+        Assertions.assertDoesNotThrow(() -> MediaValidationUtil.validateImageOrDataUrl("http://localhost:8080/media/pet.jpg", "foto"));
+
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> MediaValidationUtil.validateImageOrDataUrl("data:image/png;base64,SGVsbG8gd29ybGQ=", "logo"));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> MediaValidationUtil.validateImageOrDataUrl("data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUg==", "foto"));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> MediaValidationUtil.validateImageOrDataUrl("http://evil.example.com/pixel.jpg", "foto"));
+
+        LocalDateTime todayAtTen = LocalDateTime.of(LocalDate.now(), LocalTime.of(10, 30));
+        Assertions.assertEquals("Hoje às 10:30", FairAdoptionService.formatAdoptedAtLabel(todayAtTen));
+
+        LocalDateTime pastDate = LocalDateTime.of(2025, 1, 15, 14, 45);
+        Assertions.assertEquals("15/01/2025 às 14:45", FairAdoptionService.formatAdoptedAtLabel(pastDate));
     }
 }

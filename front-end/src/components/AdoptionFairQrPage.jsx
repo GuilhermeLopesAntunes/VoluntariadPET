@@ -16,8 +16,8 @@ import {
   X,
 } from 'lucide-react'
 import {
-  ADOPTION_TERM_CLAUSES,
   DIFFERENTIATION_SUGGESTIONS,
+  getAdoptionTermClauses,
 } from '../data/fairQrData'
 import { api } from '../services/api'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -33,11 +33,12 @@ export function AdoptionFairQrPage({
   adoptedPets: externalAdoptedPets,
   onAdoptedPetsChange,
   baseAnimals: externalBaseAnimals,
-  staffName = 'Coordenação VoluntariadPET',
+  staffName = 'Coordenação da ONG',
   branding,
   onAdoptAnimal,
   onNotify,
 }) {
+  const adoptionTermClauses = getAdoptionTermClauses(branding?.ongName)
   const [internalPens, setInternalPens] = useState([])
   const [internalAdoptedPets, setInternalAdoptedPets] = useState([])
   const [internalBaseAnimals] = useState([])
@@ -610,6 +611,7 @@ export function AdoptionFairQrPage({
                                     src={animal.photo}
                                     alt={`Foto de ${animal.name}`}
                                     className="h-full w-full object-cover"
+                                    loading="lazy"
                                   />
                                 ) : (
                                   <PawPrint
@@ -754,6 +756,7 @@ export function AdoptionFairQrPage({
                             src={adopted.photo}
                             alt={`Foto de ${adopted.name}`}
                             className="h-full w-full object-cover"
+                            loading="lazy"
                           />
                         ) : (
                           <PawPrint className="h-5 w-5" aria-hidden="true" />
@@ -1066,7 +1069,7 @@ export function AdoptionFairQrPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
             {targetPen && (
               <>
                 <div className="flex items-start justify-between gap-4">
@@ -1083,7 +1086,7 @@ export function AdoptionFairQrPage({
                     <button
                       type="button"
                       aria-label="Fechar"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       <X className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -1167,7 +1170,7 @@ export function AdoptionFairQrPage({
                     <Dialog.Close asChild>
                       <button
                         type="button"
-                        className="rounded-xl bg-stone-100 px-4 py-2.5 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                        className="rounded-xl bg-stone-100 px-4 py-2.5 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                       >
                         Cancelar
                       </button>
@@ -1189,6 +1192,7 @@ export function AdoptionFairQrPage({
       {/* Modal: Prévia Quadrada + Impressão em PDF do Totem QR para pequeno expositor */}
       <FairPenQrTotemModal
         pen={qrModalPen}
+        branding={branding}
         onClose={() => setQrModalPen(null)}
         onOpenScannedView={(target) => {
           setQrModalPen(null)
@@ -1337,7 +1341,7 @@ export function AdoptionFairQrPage({
                       4. Compromissos de Guarda Responsável
                     </p>
                     <ul className="space-y-1.5 text-stone-600">
-                      {ADOPTION_TERM_CLAUSES.map((clause) => (
+                      {adoptionTermClauses.map((clause) => (
                         <li key={clause} className="flex items-start gap-2">
                           <Check
                             className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand"
@@ -1423,7 +1427,7 @@ export function AdoptionFairQrPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <Dialog.Title className="text-lg font-bold text-stone-900">
@@ -1437,7 +1441,7 @@ export function AdoptionFairQrPage({
                 <button
                   type="button"
                   aria-label="Fechar"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -1500,7 +1504,7 @@ export function AdoptionFairQrPage({
                 <Dialog.Close asChild>
                   <button
                     type="button"
-                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   >
                     Cancelar
                   </button>
@@ -1526,7 +1530,7 @@ export function AdoptionFairQrPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <Dialog.Title className="text-lg font-bold text-stone-900">
@@ -1540,7 +1544,7 @@ export function AdoptionFairQrPage({
                 <button
                   type="button"
                   aria-label="Fechar"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>

@@ -102,7 +102,7 @@ export const ADOPTION_JOURNEY_PHASES = [
       },
       {
         id: 'd8-4',
-        task: 'Envie o check-in de 15 dias para a equipe do VoluntariadPET',
+        task: 'Envie o check-in de 15 dias para a equipe da ONG',
         detail:
           'Compartilhe uma foto ou relato rápido e confira na carteirinha se há reforço de vacina ou vermífugo agendado.',
       },
@@ -222,14 +222,17 @@ export function buildPreReturnSosWhatsAppUrl({
   adoptionDay,
   crisisTitle,
   tutorNote,
+  ongName = 'VoluntariadPET',
 }) {
   const cleanPet = (petName ?? '').trim() || 'meu pet adotado'
-  const cleanDay = (adoptionDay ?? '').trim() || 'primeiros dias'
+  const cleanDay = String(adoptionDay ?? '').trim() || 'primeiros dias'
   const cleanCrisis = (crisisTitle ?? '').trim() || 'Adaptação pós-adoção'
   const cleanNote = (tutorNote ?? '').trim()
+  const cleanOng = String(ongName ?? '').trim() || 'VoluntariadPET'
+  const supportDigits = String(ONG_SUPPORT_WHATSAPP ?? '').replace(/\D/g, '')
 
   const lines = [
-    `🚨 *SOS PRÉ-DEVOLUÇÃO · VoluntariadPET*`,
+    `🚨 *SOS PRÉ-DEVOLUÇÃO · ${cleanOng}*`,
     `Olá, equipe! Preciso de ajuda urgente na adaptação de *${cleanPet}* (Dia ${cleanDay} da adoção).`,
     `• *Situação principal:* ${cleanCrisis}`,
     `• Já consultei o pré-socorro automatizado no app, mas ainda preciso de apoio humano da equipe.`,
@@ -239,7 +242,9 @@ export function buildPreReturnSosWhatsAppUrl({
     lines.push(`• *Relato:* ${cleanNote}`)
   }
 
-  return `https://wa.me/${ONG_SUPPORT_WHATSAPP}?text=${encodeURIComponent(lines.join('\n'))}`
+  return supportDigits
+    ? `https://wa.me/${supportDigits}?text=${encodeURIComponent(lines.join('\n'))}`
+    : `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`
 }
 
 export const PET_CHECKIN_MILESTONES = [

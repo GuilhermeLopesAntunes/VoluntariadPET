@@ -4,13 +4,12 @@ import { AlertTriangle, Home, RotateCcw } from 'lucide-react'
 export class ErrorBoundary extends Component {
   constructor(props) {
     super(props)
-    this.state = { hasError: false, errorMessage: '' }
+    this.state = { hasError: false }
   }
 
-  static getDerivedStateFromError(error) {
+  static getDerivedStateFromError() {
     return {
       hasError: true,
-      errorMessage: error?.message || 'Erro inesperado ao renderizar a tela.',
     }
   }
 
@@ -19,11 +18,11 @@ export class ErrorBoundary extends Component {
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false, errorMessage: '' })
+    this.setState({ hasError: false })
   }
 
   handleGoHome = () => {
-    this.setState({ hasError: false, errorMessage: '' })
+    this.setState({ hasError: false })
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search)
       const ong = params.get('ong') || params.get('tenant')
@@ -61,12 +60,6 @@ export class ErrorBoundary extends Component {
                 tentar novamente ou voltar para o início.
               </p>
             </div>
-
-            {this.state.errorMessage && (
-              <p className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 font-mono text-xs text-stone-600 break-words">
-                {this.state.errorMessage}
-              </p>
-            )}
 
             <div className="space-y-2.5">
               <button

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Camera,
@@ -55,12 +55,31 @@ export function OngBrandingPage({
   const [formError, setFormError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
 
+  const latestSavedBrandingRef = useRef(branding)
+
+  useEffect(() => {
+    latestSavedBrandingRef.current = branding
+  }, [branding])
+
+  useEffect(() => {
+    return () => {
+      const saved = latestSavedBrandingRef.current || DEFAULT_BRANDING_CONFIG
+      applyBrandColor(saved.primaryColor || DEFAULT_BRANDING_CONFIG.primaryColor)
+      applySiteFavicon({
+        customLogoUrl: saved.customLogoUrl || null,
+        iconName: saved.iconName || DEFAULT_BRANDING_CONFIG.iconName,
+        primaryColor: saved.primaryColor || DEFAULT_BRANDING_CONFIG.primaryColor,
+      })
+    }
+  }, [])
+
   function handleBackWithRevert() {
-    applyBrandColor(branding.primaryColor || DEFAULT_BRANDING_CONFIG.primaryColor)
+    const saved = latestSavedBrandingRef.current || DEFAULT_BRANDING_CONFIG
+    applyBrandColor(saved.primaryColor || DEFAULT_BRANDING_CONFIG.primaryColor)
     applySiteFavicon({
-      customLogoUrl: branding.customLogoUrl || null,
-      iconName: branding.iconName || DEFAULT_BRANDING_CONFIG.iconName,
-      primaryColor: branding.primaryColor || DEFAULT_BRANDING_CONFIG.primaryColor,
+      customLogoUrl: saved.customLogoUrl || null,
+      iconName: saved.iconName || DEFAULT_BRANDING_CONFIG.iconName,
+      primaryColor: saved.primaryColor || DEFAULT_BRANDING_CONFIG.primaryColor,
     })
     onBack?.()
   }
@@ -108,7 +127,15 @@ export function OngBrandingPage({
     setIsSaving(true)
     setFormError('')
     try {
-      await onSaveBranding?.(DEFAULT_BRANDING_CONFIG)
+      const resetPayload = {
+        ...DEFAULT_BRANDING_CONFIG,
+        customLogoUrl: '',
+      }
+      await onSaveBranding?.(resetPayload)
+      latestSavedBrandingRef.current = {
+        ...DEFAULT_BRANDING_CONFIG,
+        customLogoUrl: null,
+      }
       setOngName(DEFAULT_BRANDING_CONFIG.ongName)
       setPrimaryColor(DEFAULT_BRANDING_CONFIG.primaryColor)
       setIconName(DEFAULT_BRANDING_CONFIG.iconName)
@@ -148,7 +175,7 @@ export function OngBrandingPage({
       ongName: cleanName,
       primaryColor: cleanColor,
       iconName,
-      customLogoUrl,
+      customLogoUrl: customLogoUrl ?? '',
       heroTitle: cleanTitle,
       heroSubtitle: cleanSub,
       pixKey: pixKey.trim() || DEFAULT_BRANDING_CONFIG.pixKey,
@@ -159,6 +186,10 @@ export function OngBrandingPage({
     setFormError('')
     try {
       await onSaveBranding?.(nextConfig)
+      latestSavedBrandingRef.current = {
+        ...nextConfig,
+        customLogoUrl: customLogoUrl || null,
+      }
       applyBrandColor(cleanColor)
       applySiteFavicon({
         customLogoUrl,
@@ -189,7 +220,7 @@ export function OngBrandingPage({
 
           <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-border bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand">
             <Palette className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>White-label ativo</span>
+            <span>Identidade ativa</span>
           </span>
         </header>
 
@@ -273,7 +304,7 @@ export function OngBrandingPage({
                       key={pal.id}
                       type="button"
                       onClick={() => handleColorSelect(pal.hex)}
-                      className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left text-xs font-semibold transition-all cursor-pointer ${
+                      className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                         isSelected
                           ? 'border-brand bg-brand-soft text-brand ring-1 ring-brand'
                           : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
@@ -297,7 +328,7 @@ export function OngBrandingPage({
                   htmlFor="custom-brand-color-picker"
                   className="text-xs font-semibold text-stone-700"
                 >
-                  Cor livre (HEX):
+                  Cor livre (código):
                 </label>
                 <input
                   id="custom-brand-color-picker"
@@ -355,7 +386,7 @@ export function OngBrandingPage({
                         })
                         setSavedSuccess(false)
                       }}
-                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border p-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border p-2.5 text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                         active
                           ? 'border-brand bg-brand text-white shadow-2xs'
                           : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
@@ -371,7 +402,7 @@ export function OngBrandingPage({
               <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-stone-800">
-                    Logotipo próprio (PNG / JPG / SVG)
+                    Logotipo próprio (PNG / JPG / WEBP)
                   </p>
                   <p className="text-[11px] text-stone-500">
                     Substitui o ícone pelo brasão ou foto da ONG
@@ -389,8 +420,9 @@ export function OngBrandingPage({
                           iconName,
                           primaryColor,
                         })
+                        setSavedSuccess(false)
                       }}
-                      className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                      className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       Remover
                     </button>
@@ -405,7 +437,7 @@ export function OngBrandingPage({
                   <input
                     id="custom-logo-upload"
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     onChange={handleLogoUpload}
                     className="sr-only"
                   />
@@ -458,7 +490,10 @@ export function OngBrandingPage({
                     id="branding-city"
                     type="text"
                     value={cityState}
-                    onChange={(e) => setCityState(e.target.value)}
+                    onChange={(e) => {
+                      setCityState(e.target.value)
+                      setSavedSuccess(false)
+                    }}
                     placeholder="Ex: Montes Claros/MG"
                     className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs text-stone-900 focus:border-brand focus:outline-none"
                   />
@@ -475,7 +510,10 @@ export function OngBrandingPage({
                     id="branding-pix-key"
                     type="text"
                     value={pixKey}
-                    onChange={(e) => setPixKey(e.target.value)}
+                    onChange={(e) => {
+                      setPixKey(e.target.value)
+                      setSavedSuccess(false)
+                    }}
                     placeholder="12.345.678/0001-90"
                     className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-stone-900 focus:border-brand focus:outline-none"
                   />
@@ -487,14 +525,17 @@ export function OngBrandingPage({
                   htmlFor="branding-hero-title"
                   className="block text-xs font-semibold text-stone-700"
                 >
-                  Frase principal da página inicial (Hero)
+                  Frase principal da página inicial (Capa)
                 </label>
                 <input
                   id="branding-hero-title"
                   type="text"
                   required
                   value={heroTitle}
-                  onChange={(e) => setHeroTitle(e.target.value)}
+                  onChange={(e) => {
+                    setHeroTitle(e.target.value)
+                    setSavedSuccess(false)
+                  }}
                   className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-brand focus:outline-none"
                 />
               </div>
@@ -510,7 +551,10 @@ export function OngBrandingPage({
                   id="branding-hero-subtitle"
                   rows={2}
                   value={heroSubtitle}
-                  onChange={(e) => setHeroSubtitle(e.target.value)}
+                  onChange={(e) => {
+                    setHeroSubtitle(e.target.value)
+                    setSavedSuccess(false)
+                  }}
                   className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-brand focus:outline-none"
                 />
               </div>
@@ -532,7 +576,7 @@ export function OngBrandingPage({
               >
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>
-                  Personalização salva no MySQL e aplicada em todo o site!
+                  Personalização salva e aplicada em todo o site!
                 </span>
               </div>
             )}

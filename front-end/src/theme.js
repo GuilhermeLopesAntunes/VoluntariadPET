@@ -59,7 +59,9 @@ export function applySiteFavicon({
   }
 
   const safeColor = sanitizeHexColor(primaryColor)
-  const innerSvg = ICON_SVG_PATHS[iconName] || ICON_SVG_PATHS.paw
+  const innerSvg = Object.hasOwn(ICON_SVG_PATHS, iconName)
+    ? ICON_SVG_PATHS[iconName]
+    : ICON_SVG_PATHS.paw
 
   const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="16" fill="${safeColor}"/><g transform="translate(14,14) scale(1.5)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${innerSvg}</g></svg>`
   link.type = 'image/svg+xml'

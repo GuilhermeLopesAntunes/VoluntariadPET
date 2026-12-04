@@ -41,6 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Year;
 import java.time.format.DateTimeFormatter;
@@ -55,7 +56,7 @@ import java.util.Optional;
 public class FairAdoptionService {
 
     private static final DateTimeFormatter SIGNED_AT_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm");
-    private static final DateTimeFormatter ADOPTED_TIME_FORMATTER = DateTimeFormatter.ofPattern("'Hoje às' HH:mm");
+    private static final DateTimeFormatter ADOPTED_TODAY_FORMATTER = DateTimeFormatter.ofPattern("'Hoje às' HH:mm");
 
     private final FairPenRepository fairPenRepository;
     private final FairPenAnimalRepository fairPenAnimalRepository;
@@ -346,7 +347,6 @@ public class FairAdoptionService {
         }
 
         MediaValidationUtil.validateImageOrDataUrl(req.signatureDataUrl(), "assinatura digital");
-        String storedSignatureUrl = mediaStorageService.storeImageIfDataUrl(req.signatureDataUrl(), "signatures");
 
         RescuedAnimal animal = rescuedAnimalRepository.findById(req.animalId().trim())
                 .orElseThrow(() -> new ResponseStatusException(
@@ -357,6 +357,9 @@ public class FairAdoptionService {
         if (animal.getStatus() == AnimalStatus.ADOTADO || adoptionRecordRepository.findByAnimalId(animal.getId()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Este animal já foi adotado.");
         }
+
+        // Só sobe a assinatura para o storage externo após todas as validações e checagens de conflito
+        String storedSignatureUrl = mediaStorageService.storeImageIfDataUrl(req.signatureDataUrl(), "signatures");
 
         LocalDateTime now = LocalDateTime.now();
 
@@ -412,7 +415,7 @@ public class FairAdoptionService {
         } else if (originPen != null) {
             resolvedOriginLabel = formatPenLabel(originPen);
         } else {
-            resolvedOriginLabel = "Catálogo Público VoluntariadPET";
+            resolvedOriginLabel = "Catálogo Público da ONG";
         }
 
         String resolvedDiff = (capturedDifferentiation != null && !capturedDifferentiation.isBlank())
@@ -551,7 +554,7 @@ public class FairAdoptionService {
                 .findFirst()
                 .map(StaffMember::getName)
                 .filter(name -> name != null && !name.isBlank())
-                .orElse("Coordenação VoluntariadPET");
+                .orElse("Coordenação da ONG");
     }
 
     private String computeSha256Hex(String payload) {
@@ -617,12 +620,10 @@ public class FairAdoptionService {
         } else if (record.getOriginPen() != null) {
             penLabel = formatPenLabel(record.getOriginPen());
         } else {
-            penLabel = "Catálogo Público VoluntariadPET";
+            penLabel = "Catálogo Público da ONG";
         }
 
-        String adoptedAtLabel = record.getAdoptedAt() != null
-                ? record.getAdoptedAt().format(ADOPTED_TIME_FORMATTER)
-                : "Hoje";
+        String adoptedAtLabel = formatAdoptedAtLabel(record.getAdoptedAt());
 
         AdoptionTermDto termDto = null;
         if (term != null) {
@@ -724,6 +725,16 @@ public class FairAdoptionService {
             case PORTE_MEDIO -> "Porte médio";
             case PORTE_GRANDE -> "Porte grande";
         };
+    }
+
+    public static String formatAdoptedAtLabel(LocalDateTime adoptedAt) {
+        if (adoptedAt == null) {
+            return "Registro confirmado";
+        }
+        if (adoptedAt.toLocalDate().equals(LocalDate.now())) {
+            return adoptedAt.format(ADOPTED_TODAY_FORMATTER);
+        }
+        return adoptedAt.format(SIGNED_AT_FORMATTER);
     }
 
     public static String maskCpfForLgpd(String cpf) {

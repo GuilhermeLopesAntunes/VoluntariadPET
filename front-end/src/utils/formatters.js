@@ -14,30 +14,47 @@ export function parseBrlAmount(rawValue) {
 
   if (!cleaned) return Number.NaN
 
-  const hasComma = cleaned.includes(',')
-  const hasDot = cleaned.includes('.')
+  const sign = cleaned.startsWith('-') ? '-' : ''
+  const unsigned = cleaned.replace(/^[+-]/, '')
+  if (!unsigned || !/^[\d.,]+$/.test(unsigned)) {
+    return Number.NaN
+  }
 
-  let normalized = cleaned
-  if (hasComma && hasDot) {
-    // Formato "1.450,50" (ponto milhar, vírgula decimal) ou "1,450.50"
-    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
-      normalized = cleaned.replace(/\./g, '').replace(',', '.')
-    } else {
-      normalized = cleaned.replace(/,/g, '')
+  const hasComma = unsigned.includes(',')
+  const hasDot = unsigned.includes('.')
+
+  let normalized = null
+  if (!hasComma && !hasDot) {
+    if (/^\d+$/.test(unsigned)) {
+      normalized = unsigned
+    }
+  } else if (hasComma && hasDot) {
+    // Formato BR "1.450,50" (milhar com ponto, decimal com vírgula)
+    if (/^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(unsigned)) {
+      normalized = unsigned.replace(/\./g, '').replace(',', '.')
+    } else if (/^\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(unsigned)) {
+      // Formato internacional "1,450.50"
+      normalized = unsigned.replace(/,/g, '')
     }
   } else if (hasComma) {
-    normalized = cleaned.replace(',', '.')
+    if (/^\d+,\d{1,2}$/.test(unsigned)) {
+      normalized = unsigned.replace(',', '.')
+    } else if (/^\d{1,3}(?:,\d{3})+$/.test(unsigned)) {
+      normalized = unsigned.replace(/,/g, '')
+    }
   } else if (hasDot) {
-    // Se tiver exatamente 1 ponto e 1-2 casas decimais (ex.: "150.50"), trata como decimal
-    const parts = cleaned.split('.')
-    if (parts.length === 2 && parts[1].length <= 2) {
-      normalized = cleaned
-    } else {
-      normalized = cleaned.replace(/\./g, '')
+    if (/^\d+\.\d{1,2}$/.test(unsigned)) {
+      normalized = unsigned
+    } else if (/^\d{1,3}(?:\.\d{3})+$/.test(unsigned)) {
+      normalized = unsigned.replace(/\./g, '')
     }
   }
 
-  const parsed = Number.parseFloat(normalized)
+  if (normalized === null) {
+    return Number.NaN
+  }
+
+  const parsed = Number(`${sign}${normalized}`)
   return Number.isFinite(parsed) ? parsed : Number.NaN
 }
 
@@ -76,7 +93,13 @@ export function getPixKeyLabel(pixKey) {
   if (trimmed.includes('@')) return 'E-mail'
   const digits = trimmed.replace(/\D/g, '')
   if (digits.length === 14 && /^[\d./-]+$/.test(trimmed)) return 'CNPJ'
-  if (digits.length === 11 && /^[\d.-]+$/.test(trimmed)) return 'CPF'
+  if (
+    digits.length === 11 &&
+    /^[\d.-]+$/.test(trimmed) &&
+    (trimmed.includes('.') || isValidCpf(digits))
+  ) {
+    return 'CPF'
+  }
   if (/^[+\d()\s-]+$/.test(trimmed) && digits.length >= 10 && digits.length <= 13) {
     return 'Telefone'
   }

@@ -308,17 +308,22 @@ public class FinanceTransparencyService {
 
     @Transactional
     public MonthlyReportResponse createMonthlyReport(CreateMonthlyReportRequest req) {
-        if (req == null || req.id() == null || !req.id().trim().matches("\\d{4}-\\d{2}")) {
-            throw new IllegalArgumentException("Informe o mês no formato AAAA-MM (ex.: 2026-12).");
+        if (req == null || req.id() == null || !req.id().trim().matches("\\d{4}-(0[1-9]|1[0-2])")) {
+            throw new IllegalArgumentException("Informe um mês válido no formato AAAA-MM (ex.: 2026-12).");
         }
         String monthId = req.id().trim();
         if (reportRepo.existsById(monthId)) {
             return toReportDto(reportRepo.findById(monthId).orElseThrow());
         }
 
+        // Para meses novos ou retroativos, busca o saldo do mês imediatamente anterior (não um mês futuro)
         BigDecimal prevBal = req.previousBalance() != null
                 ? req.previousBalance()
-                : findLatestReport().map(MonthlyTransparencyReport::getCurrentBalance).orElse(BigDecimal.ZERO);
+                : reportRepo.findAll().stream()
+                        .filter(r -> r.getId() != null && r.getId().compareTo(monthId) < 0)
+                        .max(Comparator.comparing(MonthlyTransparencyReport::getId))
+                        .map(MonthlyTransparencyReport::getCurrentBalance)
+                        .orElse(BigDecimal.ZERO);
 
         MonthlyTransparencyReport rep = MonthlyTransparencyReport.builder()
                 .id(monthId)
@@ -332,7 +337,40 @@ public class FinanceTransparencyService {
                 .bankFeesTotal(BigDecimal.ZERO)
                 .build();
         rep.recalculateSummary();
-        return toReportDto(reportRepo.save(rep));
+        MonthlyTransparencyReport saved = reportRepo.save(rep);
+        recalculateSubsequentMonths(saved.getId());
+        return toReportDto(saved);
+    }
+
+    /**
+     * Garante continuidade contábil (rollover): ao alterar um mês anterior, propaga o novo
+     * currentBalance para o previousBalance e currentBalance dos meses posteriores.
+     */
+    private void recalculateSubsequentMonths(String mutatedMonthId) {
+        if (mutatedMonthId == null || mutatedMonthId.isBlank()) {
+            return;
+        }
+        List<MonthlyTransparencyReport> ordered = reportRepo.findAll().stream()
+                .filter(r -> r.getId() != null)
+                .sorted(Comparator.comparing(MonthlyTransparencyReport::getId))
+                .toList();
+
+        BigDecimal runningBalance = null;
+        boolean started = false;
+        for (MonthlyTransparencyReport r : ordered) {
+            if (r.getId().equals(mutatedMonthId)) {
+                r.recalculateSummary();
+                runningBalance = r.getCurrentBalance();
+                started = true;
+                continue;
+            }
+            if (started && runningBalance != null) {
+                r.setPreviousBalance(runningBalance);
+                r.recalculateSummary();
+                reportRepo.save(r);
+                runningBalance = r.getCurrentBalance();
+            }
+        }
     }
 
     @Transactional
@@ -358,7 +396,9 @@ public class FinanceTransparencyService {
         rep.setDonorsCount(rep.getDonorsCount() + 1);
         rep.setUpdatedAtLabel("Atualizado agora mesmo");
         rep.recalculateSummary();
-        return toReportDto(reportRepo.save(rep));
+        MonthlyTransparencyReport saved = reportRepo.save(rep);
+        recalculateSubsequentMonths(saved.getId());
+        return toReportDto(saved);
     }
 
     @Transactional
@@ -384,7 +424,9 @@ public class FinanceTransparencyService {
 
         targetRep.setUpdatedAtLabel("Atualizado agora mesmo");
         targetRep.recalculateSummary();
-        return toReportDto(reportRepo.save(targetRep));
+        MonthlyTransparencyReport saved = reportRepo.save(targetRep);
+        recalculateSubsequentMonths(saved.getId());
+        return toReportDto(saved);
     }
 
     @Transactional
@@ -402,7 +444,9 @@ public class FinanceTransparencyService {
         }
         targetRep.setUpdatedAtLabel("Atualizado agora mesmo");
         targetRep.recalculateSummary();
-        return toReportDto(reportRepo.save(targetRep));
+        MonthlyTransparencyReport saved = reportRepo.save(targetRep);
+        recalculateSubsequentMonths(saved.getId());
+        return toReportDto(saved);
     }
 
     @Transactional
@@ -447,7 +491,9 @@ public class FinanceTransparencyService {
         rep.getExpenses().add(0, exp);
         rep.setUpdatedAtLabel("Atualizado agora mesmo");
         rep.recalculateSummary();
-        return toReportDto(reportRepo.save(rep));
+        MonthlyTransparencyReport saved = reportRepo.save(rep);
+        recalculateSubsequentMonths(saved.getId());
+        return toReportDto(saved);
     }
 
     @Transactional
@@ -504,7 +550,9 @@ public class FinanceTransparencyService {
 
         targetRep.setUpdatedAtLabel("Atualizado agora mesmo");
         targetRep.recalculateSummary();
-        return toReportDto(reportRepo.save(targetRep));
+        MonthlyTransparencyReport saved = reportRepo.save(targetRep);
+        recalculateSubsequentMonths(saved.getId());
+        return toReportDto(saved);
     }
 
     @Transactional
@@ -519,7 +567,9 @@ public class FinanceTransparencyService {
         targetRep.getExpenses().removeIf(e -> expenseId.equals(e.getId()));
         targetRep.setUpdatedAtLabel("Atualizado agora mesmo");
         targetRep.recalculateSummary();
-        return toReportDto(reportRepo.save(targetRep));
+        MonthlyTransparencyReport saved = reportRepo.save(targetRep);
+        recalculateSubsequentMonths(saved.getId());
+        return toReportDto(saved);
     }
 
     @Transactional(readOnly = true)

@@ -9,7 +9,7 @@ export function ToastBanner({ toast, onDismiss }) {
     <div
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
-      className="fixed top-4 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2"
+      className="fixed top-4 left-1/2 z-[60] w-[calc(100%-32px)] max-w-sm -translate-x-1/2"
     >
       <div
         className={`flex items-start gap-2.5 rounded-2xl border px-3.5 py-3 text-xs font-semibold shadow-lg backdrop-blur-md ${

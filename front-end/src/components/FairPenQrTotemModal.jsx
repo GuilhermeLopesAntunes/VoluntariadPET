@@ -4,16 +4,17 @@ import {
   Check,
   Copy,
   ExternalLink,
-  PawPrint,
   Printer,
   QrCode,
   Sparkles,
   X,
 } from 'lucide-react'
 import QRCode from 'qrcode'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import { SHELTER_DISPLAY_NAME } from '../data/fairQrData'
 import { resolveActiveTenantId } from '../services/api'
 import { sanitizeHexColor } from '../theme'
+import { BrandLogoIcon } from './BrandLogoIcon'
 import { QrCodeSvg } from './QrCodeSvg'
 
 function getPenScannableUrl(pen) {
@@ -79,12 +80,29 @@ function buildQrSvgMarkup(url) {
   }
 }
 
-function printSquareTotemPdf(pen) {
+function isSafeImageSrc(url) {
+  return (
+    typeof url === 'string' &&
+    (url.startsWith('data:image/png;base64,') ||
+      url.startsWith('data:image/jpeg;base64,') ||
+      url.startsWith('data:image/webp;base64,') ||
+      url.startsWith('https://'))
+  )
+}
+
+function printSquareTotemPdf(pen, branding = DEFAULT_BRANDING_CONFIG) {
   const scannableUrl = getPenScannableUrl(pen)
+  const shelterName =
+    (branding?.ongName || '').trim() || SHELTER_DISPLAY_NAME
   const rawBrandColor = getComputedStyle(document.documentElement)
     .getPropertyValue('--brand-color')
     .trim()
-  const brandColor = sanitizeHexColor(rawBrandColor)
+  const brandColor = sanitizeHexColor(
+    rawBrandColor || branding?.primaryColor,
+  )
+  const logoMarkup = isSafeImageSrc(branding?.customLogoUrl)
+    ? `<img src="${escapeHtml(branding.customLogoUrl)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:2.8mm;display:block;" />`
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>`
 
   const penHeading = pen.name
     ? `Cercadinho #${pen.number} · ${pen.name}`
@@ -171,6 +189,7 @@ function printSquareTotemPdf(pen) {
       display: flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
     }
     .shelter-name {
       font-size: 11pt;
@@ -309,13 +328,10 @@ function printSquareTotemPdf(pen) {
     <header class="totem-top">
       <div class="shelter-brand">
         <div class="shelter-icon">
-          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/>
-            <path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/>
-          </svg>
+          ${logoMarkup}
         </div>
         <div>
-          <div class="shelter-name">${escapeHtml(SHELTER_DISPLAY_NAME)}</div>
+          <div class="shelter-name">${escapeHtml(shelterName)}</div>
           <div class="shelter-sub">Feira de Adoção Responsável</div>
         </div>
       </div>
@@ -368,20 +384,36 @@ function printSquareTotemPdf(pen) {
   doc.write(html)
   doc.close()
 
+  let cleanedUp = false
+  const cleanup = () => {
+    if (cleanedUp) return
+    cleanedUp = true
+    window.removeEventListener('afterprint', cleanup)
+    if (document.body.contains(iframe)) {
+      document.body.removeChild(iframe)
+    }
+  }
+
+  window.addEventListener('afterprint', cleanup)
+  iframe.contentWindow?.addEventListener?.('afterprint', cleanup)
+
   setTimeout(() => {
     iframe.contentWindow?.focus()
     iframe.contentWindow?.print()
-    setTimeout(() => {
-      if (document.body.contains(iframe)) {
-        document.body.removeChild(iframe)
-      }
-    }, 1000)
+    setTimeout(cleanup, 15000)
   }, 150)
 }
 
-export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
+export function FairPenQrTotemModal({
+  pen,
+  branding = DEFAULT_BRANDING_CONFIG,
+  onClose,
+  onOpenScannedView,
+}) {
   const [copiedQrUrl, setCopiedQrUrl] = useState(false)
   const scannableUrl = getPenScannableUrl(pen)
+  const shelterName =
+    (branding?.ongName || '').trim() || SHELTER_DISPLAY_NAME
 
   async function handleCopyQrLink(url) {
     try {
@@ -402,7 +434,7 @@ export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[92dvh] w-[calc(100%-24px)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl ring-1 ring-stone-200">
+        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[92dvh] w-[calc(100%-24px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl ring-1 ring-stone-200">
           {pen && (
             <>
               <div className="flex items-start justify-between gap-3">
@@ -424,7 +456,7 @@ export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
                   <button
                     type="button"
                     aria-label="Fechar"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -439,12 +471,16 @@ export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
                 {/* Topo: Ícone do abrigo + Nome do cercadinho */}
                 <header className="flex items-center justify-between gap-2 border-b border-stone-200 pb-2.5">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-white shadow-xs">
-                      <PawPrint className="h-4 w-4" aria-hidden="true" />
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-brand text-white shadow-xs">
+                      <BrandLogoIcon
+                        iconName={branding?.iconName}
+                        customLogoUrl={branding?.customLogoUrl}
+                        className="h-4 w-4"
+                      />
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-xs font-extrabold tracking-tight text-stone-900">
-                        {SHELTER_DISPLAY_NAME}
+                        {shelterName}
                       </p>
                       <p className="truncate text-[10px] font-medium text-stone-500">
                         Feira de Adoção
@@ -536,7 +572,7 @@ export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
               <div className="mt-4 space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => printSquareTotemPdf(pen)}
+                  onClick={() => printSquareTotemPdf(pen, branding)}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -564,7 +600,7 @@ export function FairPenQrTotemModal({ pen, onClose, onOpenScannedView }) {
                   <button
                     type="button"
                     onClick={() => handleCopyQrLink(scannableUrl)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100 cursor-pointer"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   >
                     {copiedQrUrl ? (
                       <>

@@ -1189,7 +1189,7 @@ export function StaffMenuPage({
         open={confirmResetOpen}
         onOpenChange={setConfirmResetOpen}
         title="Restaurar dados iniciais de demonstração?"
-        description="ATENÇÃO: Esta ação apagará todos os cadastros atuais no MySQL e restaurará os dados de demonstração. Deseja continuar?"
+        description="ATENÇÃO: Esta ação apagará todos os cadastros atuais e restaurará os dados de demonstração. Deseja continuar?"
         confirmLabel="Sim, restaurar tudo"
         onConfirm={async () => {
           try {

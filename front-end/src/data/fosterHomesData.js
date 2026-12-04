@@ -142,9 +142,17 @@ export function normalizeSearchText(text) {
     .trim()
 }
 
-export function buildWhatsAppUrl(whatsappNumber, homeName) {
-  const message = `Olá! Estou entrando em contato pela equipe do VoluntariadPET sobre vagas no ${homeName}.`
-  return `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`
+export function buildWhatsAppUrl(
+  whatsappNumber,
+  homeName,
+  ongName = 'VoluntariadPET',
+) {
+  const digits = String(whatsappNumber ?? '').replace(/\D/g, '')
+  const cleanOng = String(ongName ?? '').trim() || 'VoluntariadPET'
+  const message = `Olá! Estou entrando em contato pela equipe de ${cleanOng} sobre vagas no ${homeName || 'lar temporário'}.`
+  return digits
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/?text=${encodeURIComponent(message)}`
 }
 
 let nextEntitySeq = 1

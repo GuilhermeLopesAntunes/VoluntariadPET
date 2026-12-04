@@ -23,7 +23,7 @@ import { BrandLogoIcon } from './BrandLogoIcon'
 import { getPixKeyLabel } from '../utils/formatters'
 
 const EXPENSE_FILTERS = [
-  { id: 'todos', label: ' Todas as despesas' },
+  { id: 'todos', label: 'Todas as despesas' },
   { id: 'racao', label: 'Ração e nutrição' },
   { id: 'medicamentos', label: 'Remédios e vacinas' },
   { id: 'veterinario', label: 'Clínica e castração' },
@@ -33,7 +33,7 @@ const EMPTY_REPORT = {
   id: '2026-11',
   shortLabel: 'Nov/2026',
   monthLabel: 'Carregando prestação de contas...',
-  updatedAt: 'Sincronizando com o banco de dados MySQL',
+  updatedAt: 'Sincronizando prestação de contas...',
   auditStatus: 'Auditado',
   summary: {
     previousBalance: 0,
@@ -487,18 +487,18 @@ export function MonthlyAccountabilityPage({
             </div>
 
             <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5">
-              <div>
+              <div className="min-w-0 flex-1">
                 <span className="block text-[11px] font-medium text-stone-500">
                   Chave Pix Oficial
                 </span>
-                <span className="font-mono text-sm font-semibold text-stone-900">
+                <span className="block break-all font-mono text-sm font-semibold text-stone-900">
                   {pixInfo.pixKeyDisplay}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleCopyPixCnpj}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 {copiedPix ? (
                   <>
@@ -548,7 +548,7 @@ export function MonthlyAccountabilityPage({
                     <button
                       type="button"
                       aria-label="Fechar"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       <X className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -615,7 +615,7 @@ export function MonthlyAccountabilityPage({
                   <Dialog.Close asChild>
                     <button
                       type="button"
-                      className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                      className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       Fechar comprovante
                     </button>

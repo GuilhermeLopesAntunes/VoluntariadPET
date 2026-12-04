@@ -81,7 +81,7 @@ function buildMonthLabels(yearMonth) {
 export function LaunchExpensePage({
   onBack,
   reports = [],
-  staffName = 'Coordenação VoluntariadPET',
+  staffName = 'Coordenação da ONG',
   onCreateMonth,
   onAddExpense,
   onUpdateExpense,
@@ -500,10 +500,14 @@ export function LaunchExpensePage({
                       aria-pressed={active}
                       onClick={() => {
                         setSelectedMonthId(rep.id)
+                        setEditingExpenseId(null)
+                        setEditingIncomeId(null)
                         setCreatedExpense(null)
                         setSavedIncomeFeedback(null)
+                        setFormError('')
+                        setIncomeError('')
                       }}
-                      className={`rounded-xl border py-2 text-center text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                      className={`rounded-xl border py-2 text-center text-xs font-bold tabular-nums transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                         active
                           ? 'border-brand bg-brand text-white'
                           : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
@@ -865,7 +869,7 @@ export function LaunchExpensePage({
                         <input
                           id="expense-photo-input"
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp"
                           onChange={handlePhotoChange}
                           className="sr-only"
                         />
@@ -884,16 +888,19 @@ export function LaunchExpensePage({
                     <div className="space-y-2">
                       <button
                         type="submit"
-                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        disabled={isSubmitting}
+                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                       >
                         <FileCheck
                           className="h-4 w-4 shrink-0"
                           aria-hidden="true"
                         />
                         <span>
-                          {editingExpenseId
-                            ? 'Salvar alterações na despesa'
-                            : 'Publicar despesa na prestação de contas'}
+                          {isSubmitting
+                            ? 'Salvando...'
+                            : editingExpenseId
+                              ? 'Salvar alterações na despesa'
+                              : 'Publicar despesa na prestação de contas'}
                         </span>
                       </button>
 
@@ -1129,16 +1136,19 @@ export function LaunchExpensePage({
                   <div className="space-y-2">
                     <button
                       type="submit"
-                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                      disabled={isSubmitting}
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       <ArrowDownLeft
                         className="h-4 w-4 shrink-0"
                         aria-hidden="true"
                       />
                       <span>
-                        {editingIncomeId
-                          ? 'Salvar alterações na entrada'
-                          : 'Registrar entrada na prestação de contas'}
+                        {isSubmitting
+                          ? 'Salvando...'
+                          : editingIncomeId
+                            ? 'Salvar alterações na entrada'
+                            : 'Registrar entrada na prestação de contas'}
                       </span>
                     </button>
 
@@ -1245,7 +1255,7 @@ export function LaunchExpensePage({
       <Dialog.Root open={isNewMonthOpen} onOpenChange={setIsNewMonthOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-5 shadow-xl ring-1 ring-stone-200">
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-5 shadow-xl ring-1 ring-stone-200">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-0.5">
                 <Dialog.Title className="text-base font-bold text-stone-900">
@@ -1259,7 +1269,7 @@ export function LaunchExpensePage({
                 <button
                   type="button"
                   aria-label="Fechar"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -1330,16 +1340,17 @@ export function LaunchExpensePage({
                 <Dialog.Close asChild>
                   <button
                     type="button"
-                    className="rounded-xl bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-200 cursor-pointer"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   >
                     Cancelar
                   </button>
                 </Dialog.Close>
                 <button
                   type="submit"
-                  className="rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                  disabled={isSubmitting}
+                  className="rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
-                  Criar mês
+                  {isSubmitting ? 'Criando...' : 'Criar mês'}
                 </button>
               </div>
             </form>

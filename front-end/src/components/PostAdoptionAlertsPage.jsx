@@ -16,6 +16,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 
 export function PostAdoptionAlertsPage({
   onBack,
+  branding,
   sosAlerts = [],
   recentChecks = [],
   onResolveSosAlert,
@@ -46,7 +47,7 @@ export function PostAdoptionAlertsPage({
               Pós-adoção
             </h1>
             <p className="text-sm text-stone-600">
-              Acolhimento imediato de alertas SOS e histórico de checks periódicos.
+              Acolhimento imediato de alertas SOS e histórico de acompanhamentos periódicos.
             </p>
           </section>
 
@@ -166,7 +167,10 @@ export function PostAdoptionAlertsPage({
 
                     <div className="space-y-2">
                       <a
-                        href={buildSupportTutorWhatsAppUrl(alert)}
+                        href={buildSupportTutorWhatsAppUrl(
+                          alert,
+                          branding?.ongName,
+                        )}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-2xs transition-all hover:bg-red-700 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"

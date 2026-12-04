@@ -16,11 +16,17 @@ export const COUNTRY_DDIS = [
 ]
 
 export function formatWhatsAppNumber(rawValue, ddi = DEFAULT_DDI) {
+  const allDigits = String(rawValue ?? '').replace(/\D/g, '')
+
   if (ddi !== '+55') {
-    return rawValue.replace(/\D/g, '').slice(0, 15)
+    return allDigits.slice(0, 15)
   }
 
-  const digits = rawValue.replace(/\D/g, '').slice(0, 11)
+  const normalizedDigits =
+    allDigits.length > 11 && allDigits.startsWith('55')
+      ? allDigits.slice(2)
+      : allDigits
+  const digits = normalizedDigits.slice(0, 11)
 
   if (digits.length === 0) {
     return ''

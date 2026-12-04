@@ -37,12 +37,18 @@ export const PET_ENVIRONMENT_OPTIONS = [
   'Acesso interno e quintal coberto',
 ]
 
-export const ADOPTION_TERM_CLAUSES = [
-  'Comprometo-me a oferecer alimentação adequada, abrigo seguro, água fresca e acompanhamento veterinário periódico.',
-  'Declaro estar ciente de que o animal jamais poderá ser mantido acorrentado, em espaço insalubre ou submetido a maus-tratos.',
-  'Autorizo o acompanhamento pós-adoção pela equipe do VoluntariadPET por meio de fotos, vídeos ou visita agendada.',
-  'Em caso de impossibilidade superveniente de manter a guarda, comprometo-me a contatar a ONG antes de qualquer repasse a terceiros.',
-]
+export function getAdoptionTermClauses(ongName = SHELTER_DISPLAY_NAME) {
+  const cleanOngName =
+    String(ongName ?? SHELTER_DISPLAY_NAME).trim() || SHELTER_DISPLAY_NAME
+  return [
+    'Comprometo-me a oferecer alimentação adequada, abrigo seguro, água fresca e acompanhamento veterinário periódico.',
+    'Declaro estar ciente de que o animal jamais poderá ser mantido acorrentado, em espaço insalubre ou submetido a maus-tratos.',
+    `Autorizo o acompanhamento pós-adoção pela equipe de ${cleanOngName} por meio de fotos, vídeos ou visita agendada.`,
+    'Em caso de impossibilidade superveniente de manter a guarda, comprometo-me a contatar a ONG antes de qualquer repasse a terceiros.',
+  ]
+}
+
+export const ADOPTION_TERM_CLAUSES = getAdoptionTermClauses(SHELTER_DISPLAY_NAME)
 
 export function formatCpf(rawValue) {
   const digits = String(rawValue ?? '')

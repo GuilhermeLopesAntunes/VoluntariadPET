@@ -11,8 +11,8 @@ import {
   ShieldCheck,
   Tag,
 } from 'lucide-react'
+import { DEFAULT_BRANDING_CONFIG } from '../data/brandingData'
 import {
-  ADOPTION_TERM_CLAUSES,
   ESCAPE_SAFETY_OPTIONS,
   HOUSING_TYPE_OPTIONS,
   OTHER_ANIMALS_OPTIONS,
@@ -20,9 +20,11 @@ import {
   SHELTER_DISPLAY_NAME,
   computeSha256Hex,
   formatCpf,
+  getAdoptionTermClauses,
 } from '../data/fairQrData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
 import { isValidCpf } from '../utils/formatters'
+import { BrandLogoIcon } from './BrandLogoIcon'
 import { FingerSignaturePad } from './FingerSignaturePad'
 import { WhatsAppInput } from './WhatsAppInput'
 
@@ -34,10 +36,14 @@ const ADOPTION_STEPS = [
 
 export function FairPenScannedPage({
   pen,
+  branding = DEFAULT_BRANDING_CONFIG,
   onBack,
   onAdoptAnimal,
   onOpenAdoptionJourney,
 }) {
+  const shelterName =
+    (branding?.ongName || '').trim() || SHELTER_DISPLAY_NAME
+  const adoptionTermClauses = getAdoptionTermClauses(shelterName)
   const [selectedAnimal, setSelectedAnimal] = useState(null)
   // 'story' | 'step-1' | 'step-2' | 'step-3' | 'success'
   const [adoptView, setAdoptView] = useState('story')
@@ -88,7 +94,7 @@ export function FairPenScannedPage({
   // Payload canônico para cálculo do Hash SHA-256 de imutabilidade
   const canonicalPayload = selectedAnimal
     ? JSON.stringify({
-        shelter: SHELTER_DISPLAY_NAME,
+        shelter: shelterName,
         penNumber: pen.number,
         animalId: selectedAnimal.animalId,
         animalName: selectedAnimal.name,
@@ -263,13 +269,17 @@ export function FairPenScannedPage({
         <div className="mx-[16px] my-[24px] pb-10 space-y-6">
           {/* Topo da tela inteira com marca do abrigo e navegação contextual */}
           <header className="flex h-10 items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
-                <PawPrint className="h-5 w-5" aria-hidden="true" />
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand text-white shadow-xs">
+                <BrandLogoIcon
+                  iconName={branding?.iconName}
+                  customLogoUrl={branding?.customLogoUrl}
+                  className="h-5 w-5"
+                />
               </span>
-              <div>
-                <p className="text-sm font-extrabold tracking-tight text-stone-900">
-                  {SHELTER_DISPLAY_NAME}
+              <div className="min-w-0">
+                <p className="truncate text-sm font-extrabold tracking-tight text-stone-900">
+                  {shelterName}
                 </p>
                 <p className="text-[11px] font-medium text-stone-500">
                   {activeStepNumber > 0
@@ -410,7 +420,7 @@ export function FairPenScannedPage({
                   </h2>
                   <p className="text-sm leading-relaxed text-stone-600">
                     {selectedAnimal.story ||
-                      'Animal resgatado pela equipe do VoluntariadPET, dócil, avaliado pela equipe veterinária e pronto para receber um lar cheio de carinho.'}
+                      `Animal resgatado pela equipe de ${shelterName}, dócil, avaliado pela equipe veterinária e pronto para receber um lar cheio de carinho.`}
                   </p>
                 </div>
 
@@ -799,7 +809,7 @@ export function FairPenScannedPage({
                       ) · Moradia: {housingType} ({escapeSafety})
                     </p>
                     <ul className="space-y-1.5 border-t border-stone-200/80 pt-2 text-[11px] text-stone-600">
-                      {ADOPTION_TERM_CLAUSES.map((clause) => (
+                      {adoptionTermClauses.map((clause) => (
                         <li key={clause} className="flex items-start gap-1.5">
                           <Check
                             className="mt-0.5 h-3 w-3 shrink-0 text-brand"
@@ -971,13 +981,17 @@ export function FairPenScannedPage({
       <div className="mx-[16px] my-[24px] pb-10 space-y-6">
         {/* Topo com marca do abrigo e botão voltar para a gestão */}
         <header className="flex h-10 items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
-              <PawPrint className="h-5 w-5" aria-hidden="true" />
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand text-white shadow-xs">
+              <BrandLogoIcon
+                iconName={branding?.iconName}
+                customLogoUrl={branding?.customLogoUrl}
+                className="h-5 w-5"
+              />
             </span>
-            <div>
-              <p className="text-sm font-extrabold tracking-tight text-stone-900">
-                {SHELTER_DISPLAY_NAME}
+            <div className="min-w-0">
+              <p className="truncate text-sm font-extrabold tracking-tight text-stone-900">
+                {shelterName}
               </p>
               <p className="text-[11px] font-medium text-stone-500">
                 Ficha pública do cercadinho

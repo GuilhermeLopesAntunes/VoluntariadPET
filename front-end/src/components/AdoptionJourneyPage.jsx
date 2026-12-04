@@ -14,7 +14,6 @@ import {
   HelpCircle,
   LifeBuoy,
   MessageCircle,
-  PawPrint,
   Send,
   ShieldCheck,
   Sparkles,
@@ -31,6 +30,7 @@ import {
   buildPreReturnSosWhatsAppUrl,
 } from '../data/adoptionJourneyData'
 import { compressImageFile } from '../utils/imageCompressor'
+import { BrandLogoIcon } from './BrandLogoIcon'
 
 export function AdoptionJourneyPage({
   onBack,
@@ -263,12 +263,16 @@ export function AdoptionJourneyPage({
       <div className="mx-[16px] my-[24px] pb-10 space-y-6">
         {/* Header da tela de Jornada de Adoção */}
         <header className="flex h-10 items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-xs">
-              <PawPrint className="h-5 w-5" aria-hidden="true" />
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand text-white shadow-xs">
+              <BrandLogoIcon
+                iconName={branding?.iconName}
+                customLogoUrl={branding?.customLogoUrl}
+                className="h-5 w-5"
+              />
             </span>
-            <div>
-              <p className="text-sm font-extrabold tracking-tight text-stone-900">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-extrabold tracking-tight text-stone-900">
                 {branding?.ongName || 'VoluntariadPET'}
               </p>
               <p className="text-[11px] font-medium text-stone-500">
@@ -590,7 +594,7 @@ export function AdoptionJourneyPage({
                 <button
                   type="button"
                   aria-label="Fechar"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -674,7 +678,7 @@ export function AdoptionJourneyPage({
                 <button
                   type="button"
                   aria-label="Fechar"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -895,7 +899,7 @@ export function AdoptionJourneyPage({
                     <input
                       id="checkin-photo-input"
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp"
                       onChange={handleCheckInPhotoChange}
                       className="sr-only"
                     />
@@ -933,7 +937,7 @@ export function AdoptionJourneyPage({
                   <Dialog.Close asChild>
                     <button
                       type="button"
-                      className="rounded-xl bg-stone-100 px-3.5 py-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                      className="rounded-xl bg-stone-100 px-3.5 py-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       Cancelar
                     </button>
@@ -1056,7 +1060,7 @@ export function AdoptionJourneyPage({
                 <button
                   type="button"
                   aria-label="Fechar"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -1358,6 +1362,7 @@ export function AdoptionJourneyPage({
                     adoptionDay: sosAdoptionDay,
                     crisisTitle: selectedCrisis?.title,
                     tutorNote: sosNotes,
+                    ongName: branding?.ongName,
                   })}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -1371,7 +1376,7 @@ export function AdoptionJourneyPage({
                 <Dialog.Close asChild>
                   <button
                     type="button"
-                    className="w-full rounded-xl bg-stone-100 px-4 py-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                    className="w-full rounded-xl bg-stone-100 px-4 py-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   >
                     Concluir e voltar à jornada
                   </button>

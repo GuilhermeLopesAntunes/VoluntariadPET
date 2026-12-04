@@ -39,13 +39,6 @@ export function getAuthSessionStorageKey() {
     : 'voluntariadpet_auth_session'
 }
 
-export function getViewSessionStorageKey() {
-  const tenant = resolveActiveTenantId()
-  return tenant
-    ? `voluntariadpet_active_view_${tenant}`
-    : 'voluntariadpet_active_view'
-}
-
 let unauthorizedHandler = null
 
 export function setUnauthorizedHandler(fn) {
@@ -75,8 +68,9 @@ async function requestJson(path, options = {}) {
 
   const token = getStoredAuthToken()
   const tenantId = resolveActiveTenantId()
+  const hasBody = options.body !== undefined && options.body !== null
   const headers = {
-    'Content-Type': 'application/json',
+    ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
     ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
@@ -115,7 +109,16 @@ async function requestJson(path, options = {}) {
     return null
   }
 
-  return response.json()
+  const rawText = await response.text()
+  if (!rawText) {
+    return null
+  }
+
+  try {
+    return JSON.parse(rawText)
+  } catch {
+    throw new Error('Resposta inesperada do servidor. Tente novamente.')
+  }
 }
 
 export const api = {
