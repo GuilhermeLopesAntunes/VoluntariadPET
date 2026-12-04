@@ -542,7 +542,10 @@ public class FinanceTransparencyService {
             exp.setAmount(req.amount());
         }
         if (req.receiptPhoto() != null) {
-            exp.setReceiptPhotoUrl(mediaStorageService.storeImageIfDataUrl(req.receiptPhoto(), "receipts"));
+            String previousReceiptUrl = exp.getReceiptPhotoUrl();
+            String nextReceiptUrl = mediaStorageService.storeImageIfDataUrl(req.receiptPhoto(), "receipts");
+            exp.setReceiptPhotoUrl(nextReceiptUrl);
+            mediaStorageService.deleteImageIfReplaced(previousReceiptUrl, nextReceiptUrl);
         }
         if (req.receiptItems() != null && !req.receiptItems().isEmpty()) {
             exp.setReceiptItems(new ArrayList<>(req.receiptItems()));
@@ -564,11 +567,13 @@ public class FinanceTransparencyService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Relatório vinculado não encontrado.");
         }
 
+        String previousReceiptUrl = exp.getReceiptPhotoUrl();
         targetRep.getExpenses().removeIf(e -> expenseId.equals(e.getId()));
         targetRep.setUpdatedAtLabel("Atualizado agora mesmo");
         targetRep.recalculateSummary();
         MonthlyTransparencyReport saved = reportRepo.save(targetRep);
         recalculateSubsequentMonths(saved.getId());
+        mediaStorageService.deleteImageIfManaged(previousReceiptUrl);
         return toReportDto(saved);
     }
 

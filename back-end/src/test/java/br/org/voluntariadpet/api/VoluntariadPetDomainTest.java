@@ -5,6 +5,7 @@ import br.org.voluntariadpet.api.config.LoginRateLimiter;
 import br.org.voluntariadpet.api.config.MediaValidationUtil;
 import br.org.voluntariadpet.api.config.StaffAuthFilter;
 import br.org.voluntariadpet.api.config.StaffTokenService;
+import br.org.voluntariadpet.api.config.storage.MediaStorageService;
 import br.org.voluntariadpet.api.config.tenant.TenantDataSourceConfig;
 import br.org.voluntariadpet.api.config.tenant.TenantProperties;
 import br.org.voluntariadpet.api.domain.entity.ExpenseRecord;
@@ -325,5 +326,61 @@ class VoluntariadPetDomainTest {
 
         LocalDateTime pastDate = LocalDateTime.of(2025, 1, 15, 14, 45);
         Assertions.assertEquals("15/01/2025 às 14:45", FairAdoptionService.formatAdoptedAtLabel(pastDate));
+    }
+
+    @Test
+    void shouldRequirePublicUrlForR2AndEnforceTenantIsolationOnManagedKeyExtraction() {
+        // Sem publicUrl ou com endpoint S3 privado (*.r2.cloudflarestorage.com), R2 não deve ativar
+        MediaStorageService missingPublicUrl = new MediaStorageService(
+                true,
+                "https://acct123.r2.cloudflarestorage.com",
+                "ak",
+                "sk",
+                "voluntariadpet-media",
+                ""
+        );
+        Assertions.assertFalse(missingPublicUrl.isR2Active());
+
+        MediaStorageService privatePublicUrl = new MediaStorageService(
+                true,
+                "https://acct123.r2.cloudflarestorage.com",
+                "ak",
+                "sk",
+                "voluntariadpet-media",
+                "https://acct123.r2.cloudflarestorage.com/voluntariadpet-media"
+        );
+        Assertions.assertFalse(privatePublicUrl.isR2Active());
+
+        // Extração de chave gerenciada exige prefixo exato do tenant ativo (isolamento multi-tenant)
+        String base = "https://pub-abc123.r2.dev";
+        Assertions.assertEquals(
+                "eusalvo/animals/foto-1.jpg",
+                MediaStorageService.extractManagedKeyForTenant(
+                        "https://pub-abc123.r2.dev/eusalvo/animals/foto-1.jpg",
+                        base,
+                        "eusalvo"
+                )
+        );
+        Assertions.assertNull(
+                MediaStorageService.extractManagedKeyForTenant(
+                        "https://pub-abc123.r2.dev/sosfelinos/animals/foto-1.jpg",
+                        base,
+                        "eusalvo"
+                )
+        );
+        Assertions.assertNull(
+                MediaStorageService.extractManagedKeyForTenant(
+                        "https://pub-abc123.r2.dev/eusalvo/../sosfelinos/foto-1.jpg",
+                        base,
+                        "eusalvo"
+                )
+        );
+        Assertions.assertNull(
+                MediaStorageService.extractManagedKeyForTenant(
+                        "https://outro-dominio.com/eusalvo/animals/foto-1.jpg",
+                        base,
+                        "eusalvo"
+                )
+        );
     }
 }

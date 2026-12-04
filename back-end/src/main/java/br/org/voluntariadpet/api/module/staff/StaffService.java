@@ -366,7 +366,9 @@ public class StaffService {
             sosRepo.save(alert);
         }
 
+        String previousPhotoUrl = target.getPhotoUrl();
         staffRepo.delete(target);
+        mediaStorageService.deleteImageIfManaged(previousPhotoUrl);
         return Map.of("deletedId", memberId, "status", "DELETED");
     }
 
@@ -449,11 +451,12 @@ public class StaffService {
 
         member.updateProfile(req.name(), req.roles(), null);
         if (req.photoUrl() != null) {
-            if (req.photoUrl().isBlank()) {
-                member.setPhotoUrl(null);
-            } else {
-                member.setPhotoUrl(mediaStorageService.storeImageIfDataUrl(req.photoUrl(), "staff"));
-            }
+            String previousPhotoUrl = member.getPhotoUrl();
+            String nextPhotoUrl = req.photoUrl().isBlank()
+                    ? null
+                    : mediaStorageService.storeImageIfDataUrl(req.photoUrl(), "staff");
+            member.setPhotoUrl(nextPhotoUrl);
+            mediaStorageService.deleteImageIfReplaced(previousPhotoUrl, nextPhotoUrl);
         }
         StaffMember saved = staffRepo.save(member);
         return toProfileResponse(saved);
@@ -502,11 +505,12 @@ public class StaffService {
             cfg.setIconName(req.iconName().trim());
         }
         if (req.customLogoUrl() != null) {
-            if (req.customLogoUrl().isBlank()) {
-                cfg.setCustomLogoUrl(null);
-            } else {
-                cfg.setCustomLogoUrl(mediaStorageService.storeImageIfDataUrl(req.customLogoUrl(), "branding"));
-            }
+            String previousLogoUrl = cfg.getCustomLogoUrl();
+            String nextLogoUrl = req.customLogoUrl().isBlank()
+                    ? null
+                    : mediaStorageService.storeImageIfDataUrl(req.customLogoUrl(), "branding");
+            cfg.setCustomLogoUrl(nextLogoUrl);
+            mediaStorageService.deleteImageIfReplaced(previousLogoUrl, nextLogoUrl);
         }
         if (req.heroTitle() != null && !req.heroTitle().isBlank()) {
             cfg.setHeroTitle(req.heroTitle().trim());

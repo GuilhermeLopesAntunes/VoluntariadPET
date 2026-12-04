@@ -211,10 +211,11 @@ public class PostAdoptionService {
 
     @Transactional
     public void deletePetCheckIn(String checkInId) {
-        if (!petCheckInRepository.existsById(checkInId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Check-in não encontrado: " + checkInId);
-        }
-        petCheckInRepository.deleteById(checkInId);
+        PetCheckIn checkIn = petCheckInRepository.findById(checkInId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Check-in não encontrado: " + checkInId));
+        String previousPhotoUrl = checkIn.getPhotoUrl();
+        petCheckInRepository.delete(checkIn);
+        mediaStorageService.deleteImageIfManaged(previousPhotoUrl);
     }
 
     @Transactional
