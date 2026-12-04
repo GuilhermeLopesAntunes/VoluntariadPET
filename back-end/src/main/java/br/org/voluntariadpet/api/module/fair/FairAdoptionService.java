@@ -308,12 +308,17 @@ public class FairAdoptionService {
 
     @Transactional(readOnly = true)
     public List<AdoptedPetResponse> listAdoptedPets() {
+        return listAdoptedPets(true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdoptedPetResponse> listAdoptedPets(boolean includeFullPii) {
         return adoptionRecordRepository.findAll()
                 .stream()
                 .sorted(Comparator.comparing(
                         (AdoptionRecord rec) -> rec.getAdoptedAt() != null ? rec.getAdoptedAt() : LocalDateTime.MIN
                 ).reversed())
-                .map(this::toAdoptedPetResponse)
+                .map(rec -> toAdoptedPetResponse(rec, includeFullPii))
                 .toList();
     }
 
@@ -599,6 +604,10 @@ public class FairAdoptionService {
     }
 
     private AdoptedPetResponse toAdoptedPetResponse(AdoptionRecord record) {
+        return toAdoptedPetResponse(record, true);
+    }
+
+    private AdoptedPetResponse toAdoptedPetResponse(AdoptionRecord record, boolean includeFullPii) {
         RescuedAnimal animal = record.getAnimal();
         AdoptionTerm term = record.getTerm();
 
@@ -636,16 +645,20 @@ public class FairAdoptionService {
                     ? term.getSignedAt().format(SIGNED_AT_FORMATTER)
                     : "Assinado digitalmente com verificação SHA-256";
 
+            String cpfValue = includeFullPii ? term.getAdopterCpf() : maskCpfForLgpd(term.getAdopterCpf());
+            String addressValue = includeFullPii ? term.getAdopterAddress() : "Restrito a administradores (LGPD)";
+            String signatureValue = includeFullPii ? term.getSignatureDataUrl() : null;
+
             termDto = new AdoptionTermDto(
                     term.getProtocol(),
                     signedAtLabel,
                     term.getAdopterName(),
-                    term.getAdopterCpf(),
+                    cpfValue,
                     term.getAdopterPhone(),
-                    term.getAdopterAddress(),
+                    addressValue,
                     term.getStaffResponsibleName(),
                     term.getAdopterName(),
-                    term.getSignatureDataUrl(),
+                    signatureValue,
                     term.getVerificationHash(),
                     term.getHealthSummarySnapshot(),
                     comfortDto
@@ -711,5 +724,17 @@ public class FairAdoptionService {
             case PORTE_MEDIO -> "Porte médio";
             case PORTE_GRANDE -> "Porte grande";
         };
+    }
+
+    public static String maskCpfForLgpd(String cpf) {
+        if (cpf == null || cpf.isBlank()) {
+            return "***.***.***-**";
+        }
+        String digits = cpf.replaceAll("\\D", "");
+        if (digits.length() < 2) {
+            return "***.***.***-**";
+        }
+        String suffix = digits.substring(digits.length() - 2);
+        return "***.***.***-" + suffix;
     }
 }

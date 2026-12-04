@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.module.staff;
 
+import br.org.voluntariadpet.api.config.ClientIpResolver;
 import br.org.voluntariadpet.api.config.DataSeeder;
 import br.org.voluntariadpet.api.module.staff.StaffDtos.*;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,7 +48,7 @@ public class StaffController {
             @RequestBody LoginRequest payload,
             HttpServletRequest request
     ) {
-        String clientIp = extractClientIp(request);
+        String clientIp = ClientIpResolver.extractClientIp(request);
         return staffSvc.login(payload, clientIp);
     }
 
@@ -140,14 +141,5 @@ public class StaffController {
     ) {
         String currentStaffId = (String) request.getAttribute("authenticatedStaffId");
         return staffSvc.deleteStaffMember(memberId, currentStaffId);
-    }
-
-    private String extractClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            int commaIdx = forwarded.indexOf(',');
-            return (commaIdx > 0 ? forwarded.substring(0, commaIdx) : forwarded).trim();
-        }
-        return request.getRemoteAddr();
     }
 }

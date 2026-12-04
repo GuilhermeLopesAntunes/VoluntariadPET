@@ -334,14 +334,16 @@ export function RegisterRescuedAnimalPage({
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeletePet(pet)}
-                      aria-label={`Excluir ${pet.name}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    {onDeleteAnimal && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeletePet(pet)}
+                        aria-label={`Excluir ${pet.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </article>
               ))}

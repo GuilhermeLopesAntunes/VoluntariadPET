@@ -161,8 +161,8 @@ public class FinanceTransparencyService {
         if (req.quotaValue() == null || req.quotaValue().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("O valor da cota deve ser maior que R$ 0,00.");
         }
-        if (req.totalQuotas() <= 0) {
-            throw new IllegalArgumentException("A quantidade total de cotas deve ser maior que zero.");
+        if (req.totalQuotas() <= 0 || req.totalQuotas() > 100_000) {
+            throw new IllegalArgumentException("A quantidade total de cotas deve estar entre 1 e 100.000.");
         }
 
         String key = (req.categoryKey() == null || req.categoryKey().isBlank()) ? "racao" : req.categoryKey().trim();
@@ -189,8 +189,14 @@ public class FinanceTransparencyService {
         if (req.quotaValue() != null && req.quotaValue().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("O valor da cota deve ser maior que R$ 0,00.");
         }
-        if (req.totalQuotas() <= 0) {
-            throw new IllegalArgumentException("A quantidade total de cotas deve ser maior que zero.");
+        if (req.totalQuotas() <= 0 || req.totalQuotas() > 100_000) {
+            throw new IllegalArgumentException("A quantidade total de cotas deve estar entre 1 e 100.000.");
+        }
+        if (req.totalQuotas() < q.getSponsoredQuotas()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "O total de cotas não pode ser menor que a quantidade já apadrinhada (" + q.getSponsoredQuotas() + ")."
+            );
         }
 
         if (req.categoryKey() != null && !req.categoryKey().isBlank()) {
@@ -233,13 +239,14 @@ public class FinanceTransparencyService {
             throw new IllegalArgumentException("Informe o nome do padrinho/apoiador.");
         }
         int qty = req.quantity();
-        if (qty <= 0) {
-            throw new IllegalArgumentException("A quantidade de cotas deve ser pelo menos 1.");
+        if (qty <= 0 || qty > 1000) {
+            throw new IllegalArgumentException("A quantidade de cotas por contribuição deve estar entre 1 e 1000.");
         }
-        if (quota.getSponsoredQuotas() + qty > quota.getTotalQuotas()) {
+        int remaining = quota.getRemainingQuotas();
+        if (qty > remaining) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Quantidade solicitada excede o saldo disponível de cotas (" + quota.getRemainingQuotas() + " restante(s))."
+                    "Quantidade solicitada excede o saldo disponível de cotas (" + remaining + " restante(s))."
             );
         }
 

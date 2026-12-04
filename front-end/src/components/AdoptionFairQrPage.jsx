@@ -27,6 +27,7 @@ import { FairPenScannedPage } from './FairPenScannedPage'
 
 export function AdoptionFairQrPage({
   onBack,
+  isAdmin = true,
   onOpenAdoptionJourney,
   pens: externalPens,
   onPensChange,
@@ -561,20 +562,22 @@ export function AdoptionFairQrPage({
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfirmDeleteState({
-                            title: `Excluir Cercadinho #${pen.number}?`,
-                            description: `Tem certeza que deseja excluir o Cercadinho #${pen.number}? Os animais continuarão salvos na base da ONG.`,
-                            onConfirm: () => handleDeletePen(pen.id),
-                          })
-                        }
-                        aria-label={`Excluir Cercadinho #${pen.number}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 shadow-2xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDeleteState({
+                              title: `Excluir Cercadinho #${pen.number}?`,
+                              description: `Tem certeza que deseja excluir o Cercadinho #${pen.number}? Os animais continuarão salvos na base da ONG.`,
+                              onConfirm: () => handleDeletePen(pen.id),
+                            })
+                          }
+                          aria-label={`Excluir Cercadinho #${pen.number}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500 shadow-2xs transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
 
                       <button
                         type="button"

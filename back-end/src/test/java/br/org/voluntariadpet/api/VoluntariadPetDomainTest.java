@@ -1,7 +1,9 @@
 package br.org.voluntariadpet.api;
 
+import br.org.voluntariadpet.api.config.ClientIpResolver;
 import br.org.voluntariadpet.api.config.LoginRateLimiter;
 import br.org.voluntariadpet.api.config.MediaValidationUtil;
+import br.org.voluntariadpet.api.config.StaffAuthFilter;
 import br.org.voluntariadpet.api.config.StaffTokenService;
 import br.org.voluntariadpet.api.config.tenant.TenantDataSourceConfig;
 import br.org.voluntariadpet.api.config.tenant.TenantProperties;
@@ -11,6 +13,7 @@ import br.org.voluntariadpet.api.domain.entity.MonthlyTransparencyReport;
 import br.org.voluntariadpet.api.domain.entity.StaffMember;
 import br.org.voluntariadpet.api.domain.enums.ExpenseCategoryKey;
 import br.org.voluntariadpet.api.domain.enums.StaffRole;
+import br.org.voluntariadpet.api.module.fair.FairAdoptionService;
 import br.org.voluntariadpet.api.module.finance.FinanceTransparencyService;
 import br.org.voluntariadpet.api.module.finance.PixBrCodeGenerator;
 import br.org.voluntariadpet.api.module.postadoption.PostAdoptionService;
@@ -197,5 +200,80 @@ class VoluntariadPetDomainTest {
         Assertions.assertEquals("5555991234567", PostAdoptionService.formatWhatsappNumberWith55("(55) 99123-4567"));
         Assertions.assertEquals("5538997546258", PostAdoptionService.formatWhatsappNumberWith55("(38) 99754-6258"));
         Assertions.assertEquals("5538997546258", PostAdoptionService.formatWhatsappNumberWith55("+55 (38) 99754-6258"));
+    }
+
+    @Test
+    void shouldRejectUriBypassTricksAndDecodePercentEncodedApiSegments() {
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api;x=1/fair/adoptions", ""));
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api/staff/branding;x=1", ""));
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api/staff/%2e%2e/branding", ""));
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api//staff/members", ""));
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api/staff%3bx=1/members", ""));
+
+        Assertions.assertEquals("/api/staff/members",
+                StaffAuthFilter.normalizeAndValidatePath("/%61pi/staff/members", ""));
+        Assertions.assertEquals("/api/staff/branding",
+                StaffAuthFilter.normalizeAndValidatePath("/api/staff/branding/", ""));
+        Assertions.assertEquals("/api/fair/pens/by-number/Baia 01",
+                StaffAuthFilter.normalizeAndValidatePath("/api/fair/pens/by-number/Baia%2001", ""));
+    }
+
+    @Test
+    void shouldEnforceAdminOnlyRbacOnFinanceDestructiveAndAdminRoutes() {
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("PUT", "/api/staff/branding"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/staff/reset-demo"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("GET", "/api/finance/telegram-bot"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/telegram-bot/webhook"));
+
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/quotas"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("PUT", "/api/finance/quotas/q1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/finance/quotas/q1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/quotas/q1/sponsor"));
+
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/transparency/reports"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/transparency/expenses"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/finance/transparency/incomes/inc1"));
+
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/animals/pet-1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/animals"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/fair/pens/pen-1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/fair/pens/pen-1/animals/pa-1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("PUT", "/api/foster-homes/lt-1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/foster-homes/lt-1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/foster-homes/lt-1/allocations/a-1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/post-adoption/check-ins/c-1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/post-adoption/sos-alerts/s-1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("PATCH", "/api/post-adoption/sos-alerts/s-1/resolve"));
+    }
+
+    @Test
+    void shouldExtractRightmostForwardedIpAndBoundRateLimiterMemory() {
+        Assertions.assertEquals("203.0.113.9",
+                ClientIpResolver.extractRightmostForwardedIp("1.2.3.4, 198.51.100.7, 203.0.113.9"));
+        Assertions.assertEquals("198.51.100.7",
+                ClientIpResolver.extractRightmostForwardedIp("198.51.100.7"));
+        Assertions.assertNull(ClientIpResolver.extractRightmostForwardedIp("  "));
+
+        LoginRateLimiter limiter = new LoginRateLimiter();
+        for (int i = 0; i < 3; i++) {
+            limiter.checkAndConsumePublicAction("pub|test|ip", 3, 900, "Limite atingido.");
+        }
+        ResponseStatusException ex = Assertions.assertThrows(
+                ResponseStatusException.class,
+                () -> limiter.checkAndConsumePublicAction("pub|test|ip", 3, 900, "Limite atingido.")
+        );
+        Assertions.assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatusCode());
+
+        // Valida proteção contra OOM/memory leak (teto rígido MAX_ENTRIES)
+        for (int i = 0; i < LoginRateLimiter.MAX_ENTRIES + 500; i++) {
+            limiter.recordFailure("spam-key-" + i);
+        }
+        Assertions.assertTrue(limiter.trackedEntryCount() <= LoginRateLimiter.MAX_ENTRIES);
+    }
+
+    @Test
+    void shouldMaskCpfForNonAdminVolunteersUnderLgpd() {
+        Assertions.assertEquals("***.***.***-09", FairAdoptionService.maskCpfForLgpd("123.456.789-09"));
+        Assertions.assertEquals("***.***.***-**", FairAdoptionService.maskCpfForLgpd(null));
     }
 }

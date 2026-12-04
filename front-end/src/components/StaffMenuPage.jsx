@@ -463,7 +463,12 @@ export function StaffMenuPage({
             </h2>
 
             <div className="space-y-2.5">
-              {FINANCIAL_ITEMS.map((item) => {
+              {FINANCIAL_ITEMS.filter(
+                (item) =>
+                  isAdmin ||
+                  (item.id !== 'lancar-despesa' &&
+                    item.id !== 'despesas-telegram'),
+              ).map((item) => {
                 const Icon = ICON_MAP[item.iconName]
                 return (
                   <HelpActionItem
@@ -521,12 +526,14 @@ export function StaffMenuPage({
             </h2>
 
             <div className="space-y-2.5">
-              <HelpActionItem
-                icon={Palette}
-                title="Personalizar site da ONG"
-                description="Paleta de cores, nome, ícone e textos da capa"
-                onClick={() => onOpenBranding?.()}
-              />
+              {isAdmin && (
+                <HelpActionItem
+                  icon={Palette}
+                  title="Personalizar site da ONG"
+                  description="Paleta de cores, nome, ícone e textos da capa"
+                  onClick={() => onOpenBranding?.()}
+                />
+              )}
 
               {PUBLIC_ITEMS.map((item) => {
                 const Icon = ICON_MAP[item.iconName]

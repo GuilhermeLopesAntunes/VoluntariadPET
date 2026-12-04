@@ -5,6 +5,7 @@ import br.org.voluntariadpet.api.module.fair.FairAdoptionDtos.AdoptAnimalRequest
 import br.org.voluntariadpet.api.module.fair.FairAdoptionDtos.AdoptedPetResponse;
 import br.org.voluntariadpet.api.module.fair.FairAdoptionDtos.CreateFairPenRequest;
 import br.org.voluntariadpet.api.module.fair.FairAdoptionDtos.FairPenResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -82,8 +83,9 @@ public class FairAdoptionController {
     }
 
     @GetMapping("/adoptions")
-    public ResponseEntity<List<AdoptedPetResponse>> listAdoptedPets() {
-        return ResponseEntity.ok(fairAdoptionService.listAdoptedPets());
+    public ResponseEntity<List<AdoptedPetResponse>> listAdoptedPets(HttpServletRequest request) {
+        boolean isAdmin = "ADMIN".equals(request.getAttribute("authenticatedStaffRole"));
+        return ResponseEntity.ok(fairAdoptionService.listAdoptedPets(isAdmin));
     }
 
     @PostMapping("/adoptions")

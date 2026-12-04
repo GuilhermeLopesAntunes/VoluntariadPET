@@ -62,6 +62,12 @@ const STAFF_ONLY_VIEWS = new Set([
   'ong-branding',
 ])
 
+const ADMIN_ONLY_VIEWS = new Set([
+  'launch-expense',
+  'telegram-bot-config',
+  'ong-branding',
+])
+
 const VIEW_PATHS = {
   home: '/',
   'public-adoption-catalog': '/adocao',
@@ -515,19 +521,26 @@ function App() {
     }
   }, [location.pathname, location.search, navigate])
 
+  const staffRole =
+    staffSession?.systemRole || staffProfile.systemRole || 'VOLUNTEER'
+  const isStaffAdmin = staffRole === 'ADMIN'
+
   const navigateToView = useCallback(
     (nextView, { replace = false } = {}) => {
-      const guardedView =
-        STAFF_ONLY_VIEWS.has(nextView) && !staffSession?.token
-          ? 'staff-login'
-          : nextView
+      let guardedView = nextView
+      if (STAFF_ONLY_VIEWS.has(nextView) && !staffSession?.token) {
+        guardedView = 'staff-login'
+      } else if (ADMIN_ONLY_VIEWS.has(nextView) && !isStaffAdmin) {
+        showToast('Permissão restrita a administradores da ONG.', 'error')
+        guardedView = 'staff-menu'
+      }
       const targetPath = VIEW_PATHS[guardedView] || '/'
       if (location.pathname !== targetPath) {
         navigate(targetPath, { replace })
       }
       window.scrollTo({ top: 0, behavior: 'smooth' })
     },
-    [location.pathname, navigate, staffSession?.token],
+    [isStaffAdmin, location.pathname, navigate, showToast, staffSession?.token],
   )
 
   async function handleResetDemoData() {
@@ -1345,8 +1358,6 @@ function App() {
   }
 
   const isStaffAuthenticated = Boolean(staffSession?.token)
-  const staffRole =
-    staffSession?.systemRole || staffProfile.systemRole || 'VOLUNTEER'
 
   const initialSelectedCatalogAnimal = catalogInitialAnimalId
     ? (catalogAnimals.find((a) => a.id === catalogInitialAnimalId) ?? null)
@@ -1358,6 +1369,13 @@ function App() {
     ) : (
       <Navigate to="/equipe/login" replace />
     )
+  }
+
+  function guardAdminRoute(element) {
+    if (!isStaffAuthenticated) {
+      return <Navigate to="/equipe/login" replace />
+    }
+    return isStaffAdmin ? element : <Navigate to="/equipe" replace />
   }
 
   const homeElement = (
@@ -1475,9 +1493,7 @@ function App() {
               onOpenAccountability={() =>
                 handleOpenAccountability('sponsorship-quotas')
               }
-              isStaffMode={
-                sponsorshipReturnView === 'staff-menu' || isStaffAuthenticated
-              }
+              isStaffMode={isStaffAdmin}
               branding={branding}
             />
           }
@@ -1562,7 +1578,9 @@ function App() {
               animals={rescuedAnimals}
               onRegisterAnimal={handleRegisterRescuedAnimal}
               onUpdateAnimal={handleUpdateRescuedAnimal}
-              onDeleteAnimal={handleDeleteRescuedAnimal}
+              onDeleteAnimal={
+                isStaffAdmin ? handleDeleteRescuedAnimal : undefined
+              }
               onOpenFosterHomes={() => navigateToView('foster-homes')}
               onOpenFairQr={() => navigateToView('fair-qr')}
             />,
@@ -1574,6 +1592,7 @@ function App() {
           element={guardStaffRoute(
             <FosterHomesPage
               onBack={handleBackToStaffMenu}
+              isAdmin={isStaffAdmin}
               homes={fosterHomes}
               onHomesChange={(updater) =>
                 setFosterHomes((prev) =>
@@ -1600,6 +1619,7 @@ function App() {
           element={guardStaffRoute(
             <AdoptionFairQrPage
               onBack={handleBackToStaffMenu}
+              isAdmin={isStaffAdmin}
               pens={fairPens}
               onPensChange={(updater) =>
                 setFairPens((prev) =>
@@ -1638,15 +1658,15 @@ function App() {
               sosAlerts={sosAlerts}
               recentChecks={recentChecks}
               onResolveSosAlert={handleResolveSosAlert}
-              onDeleteSosAlert={handleDeleteSosAlert}
-              onDeleteCheckIn={handleDeleteCheckIn}
+              onDeleteSosAlert={isStaffAdmin ? handleDeleteSosAlert : undefined}
+              onDeleteCheckIn={isStaffAdmin ? handleDeleteCheckIn : undefined}
             />,
           )}
         />
 
         <Route
           path="/equipe/despesas"
-          element={guardStaffRoute(
+          element={guardAdminRoute(
             <LaunchExpensePage
               onBack={handleBackToStaffMenu}
               reports={transparencyReports}
@@ -1667,7 +1687,7 @@ function App() {
 
         <Route
           path="/equipe/telegram"
-          element={guardStaffRoute(
+          element={guardAdminRoute(
             <TelegramBotConfigPage
               onBack={handleBackToStaffMenu}
               onSimulateBotExpense={handleAddExpenseToReport}
@@ -1680,7 +1700,7 @@ function App() {
 
         <Route
           path="/equipe/personalizar"
-          element={guardStaffRoute(
+          element={guardAdminRoute(
             <OngBrandingPage
               key={`${branding.ongName}-${branding.primaryColor}`}
               onBack={handleBackToStaffMenu}
