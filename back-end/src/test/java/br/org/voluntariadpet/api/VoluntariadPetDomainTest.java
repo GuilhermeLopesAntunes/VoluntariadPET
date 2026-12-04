@@ -1,8 +1,11 @@
 package br.org.voluntariadpet.api;
 
+import br.org.voluntariadpet.api.config.ClientIpResolver;
 import br.org.voluntariadpet.api.config.LoginRateLimiter;
 import br.org.voluntariadpet.api.config.MediaValidationUtil;
+import br.org.voluntariadpet.api.config.StaffAuthFilter;
 import br.org.voluntariadpet.api.config.StaffTokenService;
+import br.org.voluntariadpet.api.config.storage.MediaStorageService;
 import br.org.voluntariadpet.api.config.tenant.TenantDataSourceConfig;
 import br.org.voluntariadpet.api.config.tenant.TenantProperties;
 import br.org.voluntariadpet.api.domain.entity.ExpenseRecord;
@@ -11,11 +14,16 @@ import br.org.voluntariadpet.api.domain.entity.MonthlyTransparencyReport;
 import br.org.voluntariadpet.api.domain.entity.StaffMember;
 import br.org.voluntariadpet.api.domain.enums.ExpenseCategoryKey;
 import br.org.voluntariadpet.api.domain.enums.StaffRole;
+import br.org.voluntariadpet.api.module.fair.FairAdoptionService;
 import br.org.voluntariadpet.api.module.finance.FinanceTransparencyService;
 import br.org.voluntariadpet.api.module.finance.PixBrCodeGenerator;
 import br.org.voluntariadpet.api.module.postadoption.PostAdoptionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.Map;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -43,6 +51,12 @@ class VoluntariadPetDomainTest {
         Assertions.assertTrue(code.contains("135.00"));
         Assertions.assertTrue(code.contains("6304"));
         Assertions.assertEquals(4, code.substring(code.indexOf("6304") + 4).length());
+
+        // Chave Pix acima do teto EMV de 77 bytes deve ser rejeitada em vez de gerar TLV de 3 dígitos inválido
+        String oversizedPixKey = "a".repeat(80) + "@ong.org";
+        Assertions.assertThrows(IllegalArgumentException.class, () -> PixBrCodeGenerator.generatePayload(
+                oversizedPixKey, "ONG", "Cidade", "TX1", BigDecimal.TEN
+        ));
     }
 
     @Test
@@ -197,5 +211,201 @@ class VoluntariadPetDomainTest {
         Assertions.assertEquals("5555991234567", PostAdoptionService.formatWhatsappNumberWith55("(55) 99123-4567"));
         Assertions.assertEquals("5538997546258", PostAdoptionService.formatWhatsappNumberWith55("(38) 99754-6258"));
         Assertions.assertEquals("5538997546258", PostAdoptionService.formatWhatsappNumberWith55("+55 (38) 99754-6258"));
+    }
+
+    @Test
+    void shouldRejectUriBypassTricksAndDecodePercentEncodedApiSegments() {
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api;x=1/fair/adoptions", ""));
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api/staff/branding;x=1", ""));
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api/staff/%2e%2e/branding", ""));
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api//staff/members", ""));
+        Assertions.assertNull(StaffAuthFilter.normalizeAndValidatePath("/api/staff%3bx=1/members", ""));
+
+        Assertions.assertEquals("/api/staff/members",
+                StaffAuthFilter.normalizeAndValidatePath("/%61pi/staff/members", ""));
+        Assertions.assertEquals("/api/staff/branding",
+                StaffAuthFilter.normalizeAndValidatePath("/api/staff/branding/", ""));
+        Assertions.assertEquals("/api/fair/pens/by-number/Baia 01",
+                StaffAuthFilter.normalizeAndValidatePath("/api/fair/pens/by-number/Baia%2001", ""));
+    }
+
+    @Test
+    void shouldEnforceAdminOnlyRbacOnFinanceDestructiveAndAdminRoutes() {
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("PUT", "/api/staff/branding"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/staff/reset-demo"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("GET", "/api/finance/telegram-bot"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/telegram-bot/webhook"));
+
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/quotas"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("PUT", "/api/finance/quotas/q1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/finance/quotas/q1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/quotas/q1/sponsor"));
+
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/transparency/reports"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/finance/transparency/expenses"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/finance/transparency/incomes/inc1"));
+
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/animals/pet-1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("POST", "/api/animals"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/fair/pens/pen-1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/fair/pens/pen-1/animals/pa-1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("PUT", "/api/foster-homes/lt-1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/foster-homes/lt-1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/foster-homes/lt-1/allocations/a-1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/post-adoption/check-ins/c-1"));
+        Assertions.assertTrue(StaffAuthFilter.isAdminOnlyRoute("DELETE", "/api/post-adoption/sos-alerts/s-1"));
+        Assertions.assertFalse(StaffAuthFilter.isAdminOnlyRoute("PATCH", "/api/post-adoption/sos-alerts/s-1/resolve"));
+    }
+
+    @Test
+    void shouldExtractRightmostForwardedIpAndBoundRateLimiterMemory() {
+        Assertions.assertEquals("203.0.113.9",
+                ClientIpResolver.extractRightmostForwardedIp("1.2.3.4, 198.51.100.7, 203.0.113.9"));
+        Assertions.assertEquals("198.51.100.7",
+                ClientIpResolver.extractRightmostForwardedIp("198.51.100.7"));
+        Assertions.assertNull(ClientIpResolver.extractRightmostForwardedIp("  "));
+
+        LoginRateLimiter limiter = new LoginRateLimiter();
+        for (int i = 0; i < 3; i++) {
+            limiter.checkAndConsumePublicAction("pub|test|ip", 3, 900, "Limite atingido.");
+        }
+        ResponseStatusException ex = Assertions.assertThrows(
+                ResponseStatusException.class,
+                () -> limiter.checkAndConsumePublicAction("pub|test|ip", 3, 900, "Limite atingido.")
+        );
+        Assertions.assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatusCode());
+
+        // Valida proteção contra OOM/memory leak (teto rígido MAX_ENTRIES)
+        for (int i = 0; i < LoginRateLimiter.MAX_ENTRIES + 500; i++) {
+            limiter.recordFailure("spam-key-" + i);
+        }
+        Assertions.assertTrue(limiter.trackedEntryCount() <= LoginRateLimiter.MAX_ENTRIES);
+    }
+
+    @Test
+    void shouldMaskCpfForNonAdminVolunteersUnderLgpd() {
+        Assertions.assertEquals("***.***.***-09", FairAdoptionService.maskCpfForLgpd("123.456.789-09"));
+        Assertions.assertEquals("***.***.***-**", FairAdoptionService.maskCpfForLgpd(null));
+    }
+
+    @Test
+    void shouldInitializeSingleTenantWhenTenantsJsonIsBlankAndParseBrazilianTelegramAmounts() {
+        TenantProperties singleProps = new TenantProperties(
+                "",
+                "eusalvo",
+                "jdbc:mysql://localhost:3306/defaultdb",
+                new ObjectMapper()
+        );
+        singleProps.init();
+        Assertions.assertEquals(1, singleProps.getTenants().size());
+        Assertions.assertEquals("eusalvo", singleProps.getDefaultTenantId());
+
+        Assertions.assertEquals(0, BigDecimal.valueOf(1250.00).compareTo(
+                FinanceTransparencyService.parseTelegramAmount("Cupom ração R$ 1.250,00 pago hoje")));
+        Assertions.assertEquals(0, BigDecimal.valueOf(420.50).compareTo(
+                FinanceTransparencyService.parseTelegramAmount("Vacinas 420,50")));
+        Assertions.assertEquals(0, BigDecimal.valueOf(840.00).compareTo(
+                FinanceTransparencyService.parseTelegramAmount("Total 840.00")));
+        Assertions.assertNull(FinanceTransparencyService.parseTelegramAmount("Oi pessoal, bom dia!"));
+    }
+
+    @Test
+    void shouldRejectSpoofedMagicBytesAndUntrustedHttpAndFormatPastAdoptionDate() {
+        String validPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        Assertions.assertDoesNotThrow(() -> MediaValidationUtil.validateImageOrDataUrl(validPng, "logo"));
+        Assertions.assertDoesNotThrow(() -> MediaValidationUtil.validateImageOrDataUrl("http://localhost:8080/media/pet.jpg", "foto"));
+
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> MediaValidationUtil.validateImageOrDataUrl("data:image/png;base64,SGVsbG8gd29ybGQ=", "logo"));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> MediaValidationUtil.validateImageOrDataUrl("data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUg==", "foto"));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> MediaValidationUtil.validateImageOrDataUrl("http://evil.example.com/pixel.jpg", "foto"));
+
+        LocalDateTime todayAtTen = LocalDateTime.of(LocalDate.now(), LocalTime.of(10, 30));
+        Assertions.assertEquals("Hoje às 10:30", FairAdoptionService.formatAdoptedAtLabel(todayAtTen));
+
+        LocalDateTime pastDate = LocalDateTime.of(2025, 1, 15, 14, 45);
+        Assertions.assertEquals("15/01/2025 às 14:45", FairAdoptionService.formatAdoptedAtLabel(pastDate));
+    }
+
+    @Test
+    void shouldValidateCloudinaryCredentialsSignatureAndTenantIsolation() {
+        ObjectMapper mapper = new ObjectMapper();
+
+        // Sem credenciais, Cloudinary não deve ativar
+        MediaStorageService missingCreds = new MediaStorageService(
+                true, "", "", "", "", "voluntariadpet", mapper
+        );
+        Assertions.assertFalse(missingCreds.isCloudinaryActive());
+
+        // Aceita CLOUDINARY_URL no formato padrão cloudinary://<api_key>:<api_secret>@<cloud_name>
+        MediaStorageService fromUrl = new MediaStorageService(
+                true,
+                "cloudinary://1234567890:secret-xyz@minha_ong_cloud",
+                "",
+                "",
+                "",
+                "voluntariadpet",
+                mapper
+        );
+        Assertions.assertTrue(fromUrl.isCloudinaryActive());
+
+        // Assinatura SHA-1 oficial do Cloudinary (parâmetros ordenados alfabeticamente + apiSecret)
+        // Vetor oficial da documentação Cloudinary:
+        // "eager=w_400,h_300,c_pad|w_260,h_200,c_crop&public_id=sample_image&timestamp=1315060510abcd"
+        String officialSignature = MediaStorageService.signCloudinaryParams(
+                Map.of(
+                        "timestamp", "1315060510",
+                        "public_id", "sample_image",
+                        "eager", "w_400,h_300,c_pad|w_260,h_200,c_crop"
+                ),
+                "abcd"
+        );
+        Assertions.assertEquals("bfd09f95f331f558cbd1320e67aa8d488770583e", officialSignature);
+
+        // Extração de public_id gerenciado exige prefixo exato <rootFolder>/<tenant>/
+        Assertions.assertEquals(
+                "voluntariadpet/eusalvo/animals/foto-1",
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://res.cloudinary.com/minha_ong_cloud/image/upload/v1733330000/voluntariadpet/eusalvo/animals/foto-1.jpg",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
+                        "eusalvo"
+                )
+        );
+        Assertions.assertEquals(
+                "voluntariadpet/eusalvo/branding/logo-2",
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://res.cloudinary.com/minha_ong_cloud/image/upload/voluntariadpet/eusalvo/branding/logo-2.png",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
+                        "eusalvo"
+                )
+        );
+        Assertions.assertNull(
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://res.cloudinary.com/minha_ong_cloud/image/upload/v1733330000/voluntariadpet/sosfelinos/animals/foto-1.jpg",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
+                        "eusalvo"
+                )
+        );
+        Assertions.assertNull(
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://res.cloudinary.com/minha_ong_cloud/image/upload/voluntariadpet/eusalvo/../sosfelinos/foto-1.jpg",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
+                        "eusalvo"
+                )
+        );
+        Assertions.assertNull(
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://outro-dominio.com/voluntariadpet/eusalvo/animals/foto-1.jpg",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
+                        "eusalvo"
+                )
+        );
     }
 }

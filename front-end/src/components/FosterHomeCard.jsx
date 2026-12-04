@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import { buildWhatsAppUrl } from '../data/fosterHomesData'
 
-export function FosterHomeCard({ home, onSelect, onEdit, onDelete }) {
+export function FosterHomeCard({ home, ongName, onSelect, onEdit, onDelete }) {
   const freeSlots = Math.max(0, home.capacity - home.occupied)
   const occupancyPercent =
     home.capacity > 0
@@ -47,9 +47,9 @@ export function FosterHomeCard({ home, onSelect, onEdit, onDelete }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <h2 className="truncate text-base font-bold text-stone-900">
+            <h3 className="truncate text-base font-bold text-stone-900">
               {home.name}
-            </h2>
+            </h3>
             <ChevronRight
               className="h-4 w-4 shrink-0 text-stone-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand"
               aria-hidden="true"
@@ -73,7 +73,7 @@ export function FosterHomeCard({ home, onSelect, onEdit, onDelete }) {
                 onEdit(home)
               }}
               aria-label={`Editar ${home.name}`}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 hover:text-brand cursor-pointer"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 hover:text-brand cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -86,7 +86,7 @@ export function FosterHomeCard({ home, onSelect, onEdit, onDelete }) {
                 onDelete(home)
               }}
               aria-label={`Excluir ${home.name}`}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -135,7 +135,7 @@ export function FosterHomeCard({ home, onSelect, onEdit, onDelete }) {
         aria-label="Perfil de animais aceitos"
         className="flex flex-wrap gap-1.5"
       >
-        {home.tags.map((tag) => (
+        {(home?.tags ?? []).map((tag) => (
           <li
             key={tag.label}
             className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
@@ -167,6 +167,7 @@ export function FosterHomeCard({ home, onSelect, onEdit, onDelete }) {
                         src={allocation.photo}
                         alt={`Foto de ${allocation.name}`}
                         className="h-full w-full object-cover"
+                        loading="lazy"
                       />
                     ) : (
                       <PawPrint className="h-4 w-4" aria-hidden="true" />
@@ -223,7 +224,7 @@ export function FosterHomeCard({ home, onSelect, onEdit, onDelete }) {
       )}
 
       <a
-        href={buildWhatsAppUrl(home.whatsappNumber, home.name)}
+        href={buildWhatsAppUrl(home.whatsappNumber, home.name, ongName)}
         target="_blank"
         rel="noopener noreferrer"
         onClick={(event) => event.stopPropagation()}

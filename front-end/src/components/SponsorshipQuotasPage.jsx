@@ -71,6 +71,7 @@ export function SponsorshipQuotasPage({
   const [copiedBrCode, setCopiedBrCode] = useState(false)
   const [sponsorError, setSponsorError] = useState('')
   const [sponsorSuccess, setSponsorSuccess] = useState(false)
+  const [isSponsorSubmitting, setIsSponsorSubmitting] = useState(false)
 
   // Modal: Criar ou Editar cota / campanha (para a equipe)
   const [createOpen, setCreateOpen] = useState(false)
@@ -83,6 +84,7 @@ export function SponsorshipQuotasPage({
   const [newQuotaValue, setNewQuotaValue] = useState('90')
   const [newTotalQuotas, setNewTotalQuotas] = useState('15')
   const [createError, setCreateError] = useState('')
+  const [isQuotaSubmitting, setIsQuotaSubmitting] = useState(false)
 
   function resetQuotaForm() {
     setEditingQuotaId(null)
@@ -198,12 +200,28 @@ export function SponsorshipQuotasPage({
     }
   }
 
-  function handleConfirmSponsorship(event) {
+  async function handleConfirmSponsorship(event) {
     event.preventDefault()
-    if (!selectedQuota) return
+    if (!selectedQuota || isSponsorSubmitting) return
 
     const cleanName = sponsorName.trim()
     const phoneDigits = sponsorPhone.replace(/\D/g, '')
+    const availableQuotas = Math.max(
+      0,
+      (selectedQuota.totalQuotas ?? 0) - (selectedQuota.sponsoredQuotas ?? 0),
+    )
+
+    if (availableQuotas <= 0) {
+      setSponsorError('Esta campanha já atingiu 100% da meta de cotas.')
+      return
+    }
+
+    if (quantity > availableQuotas) {
+      setSponsorError(
+        `Restam apenas ${availableQuotas} ${availableQuotas === 1 ? 'cota disponível' : 'cotas disponíveis'} nesta campanha.`,
+      )
+      return
+    }
 
     if (!cleanName) {
       setSponsorError(
@@ -227,17 +245,26 @@ export function SponsorshipQuotasPage({
       SPONSORSHIP_FREQUENCY_OPTIONS.find((f) => f.id === frequency) ??
       SPONSORSHIP_FREQUENCY_OPTIONS[0]
 
-    onSponsorQuota?.(selectedQuota.id, {
-      id: `sp-${Date.now()}`,
-      name: cleanName,
-      quantity,
-      frequency: freqObj.label,
-      phone: sponsorPhone ? `${sponsorDdi} ${sponsorPhone}` : '',
-      date: 'Agora mesmo',
-    })
-
+    setIsSponsorSubmitting(true)
     setSponsorError('')
-    setSponsorSuccess(true)
+    try {
+      await onSponsorQuota?.(selectedQuota.id, {
+        id: `sp-${Date.now()}`,
+        name: cleanName,
+        quantity,
+        frequency: freqObj.label,
+        phone: sponsorPhone ? `${sponsorDdi} ${sponsorPhone}` : '',
+        date: 'Agora mesmo',
+      })
+      setSponsorSuccess(true)
+    } catch (err) {
+      setSponsorError(
+        err?.message ||
+          'Não foi possível registrar o apadrinhamento. Tente novamente.',
+      )
+    } finally {
+      setIsSponsorSubmitting(false)
+    }
   }
 
   function handleSelectPresetTitle(preset) {
@@ -251,8 +278,9 @@ export function SponsorshipQuotasPage({
     setCreateError('')
   }
 
-  function handleCreateQuotaSubmit(event) {
+  async function handleCreateQuotaSubmit(event) {
     event.preventDefault()
+    if (isQuotaSubmitting) return
     const cleanTitle = newTitle.trim()
     const cleanImpact = newImpact.trim()
     const cleanCustomCat = customCategoryLabel.trim()
@@ -285,52 +313,65 @@ export function SponsorshipQuotasPage({
       SPONSORSHIP_CATEGORIES.find((c) => c.id === newCategoryKey) ??
       SPONSORSHIP_CATEGORIES[1]
 
+    const normalizedSlug = cleanCustomCat
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+
     const resolvedCategoryKey =
       newCategoryKey === 'personalizada'
-        ? `cat-${cleanCustomCat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+        ? `cat-${normalizedSlug || 'personalizada'}`
         : newCategoryKey
 
     const resolvedCategoryLabel =
       newCategoryKey === 'personalizada' ? cleanCustomCat : catObj.label
 
-    if (editingQuotaId) {
-      const updatedPayload = {
-        id: editingQuotaId,
-        categoryKey: resolvedCategoryKey,
-        categoryLabel: resolvedCategoryLabel,
-        title: cleanTitle,
-        impactSummary: cleanImpact,
-        description:
-          newDescription.trim() ||
-          'Campanha de apadrinhamento direto com prestação de contas integral.',
-        quotaValue: valNum,
-        totalQuotas: totalNum,
+    setIsQuotaSubmitting(true)
+    setCreateError('')
+    try {
+      if (editingQuotaId) {
+        const updatedPayload = {
+          id: editingQuotaId,
+          categoryKey: resolvedCategoryKey,
+          categoryLabel: resolvedCategoryLabel,
+          title: cleanTitle,
+          impactSummary: cleanImpact,
+          description:
+            newDescription.trim() ||
+            'Campanha de apadrinhamento direto com prestação de contas integral.',
+          quotaValue: valNum,
+          totalQuotas: totalNum,
+        }
+        await onUpdateQuota?.(editingQuotaId, updatedPayload)
+      } else {
+        const created = {
+          id: `cota-${Date.now()}`,
+          categoryKey: resolvedCategoryKey,
+          categoryLabel: resolvedCategoryLabel,
+          title: cleanTitle,
+          impactSummary: cleanImpact,
+          description:
+            newDescription.trim() ||
+            'Campanha de apadrinhamento direto com prestação de contas integral.',
+          quotaValue: valNum,
+          totalQuotas: totalNum,
+          sponsoredQuotas: 0,
+          txidPrefix: 'COTAPET2026',
+          sponsors: [],
+        }
+        await onCreateQuota?.(created)
       }
-      onUpdateQuota?.(editingQuotaId, updatedPayload)
       resetQuotaForm()
       setCreateOpen(false)
-      return
+    } catch (err) {
+      setCreateError(
+        err?.message || 'Não foi possível salvar a campanha de cotas.',
+      )
+    } finally {
+      setIsQuotaSubmitting(false)
     }
-
-    const created = {
-      id: `cota-${Date.now()}`,
-      categoryKey: resolvedCategoryKey,
-      categoryLabel: resolvedCategoryLabel,
-      title: cleanTitle,
-      impactSummary: cleanImpact,
-      description:
-        newDescription.trim() ||
-        'Campanha de apadrinhamento direto com prestação de contas integral.',
-      quotaValue: valNum,
-      totalQuotas: totalNum,
-      sponsoredQuotas: 0,
-      txidPrefix: 'COTAPET2026',
-      sponsors: [],
-    }
-
-    onCreateQuota?.(created)
-    resetQuotaForm()
-    setCreateOpen(false)
   }
 
   return (
@@ -608,18 +649,26 @@ export function SponsorshipQuotasPage({
 
                     <button
                       type="button"
+                      disabled={remaining === 0}
                       onClick={() => handleOpenSponsorModal(quota)}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white shadow-2xs transition-all hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                      className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold shadow-2xs transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                        remaining === 0
+                          ? 'bg-stone-100 text-stone-500 cursor-not-allowed'
+                          : 'bg-brand text-white hover:bg-brand-hover active:scale-[0.99] cursor-pointer'
+                      }`}
                     >
                       <Heart className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>
-                        Apadrinhar esta cota (
-                        {formatBrlCurrency(quota.quotaValue)})
+                        {remaining === 0
+                          ? 'Meta concluída (100% apadrinhada)'
+                          : `Apadrinhar esta cota (${formatBrlCurrency(quota.quotaValue)})`}
                       </span>
-                      <ArrowRight
-                        className="h-4 w-4 shrink-0"
-                        aria-hidden="true"
-                      />
+                      {remaining > 0 && (
+                        <ArrowRight
+                          className="h-4 w-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
                     </button>
                   </article>
                 )
@@ -677,7 +726,7 @@ export function SponsorshipQuotasPage({
                     <button
                       type="button"
                       aria-label="Fechar"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
                       <X className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -707,17 +756,29 @@ export function SponsorshipQuotasPage({
                         className="grid grid-cols-4 gap-1.5"
                       >
                         {[1, 2, 3, 5].map((q) => {
+                          const maxAvail = Math.max(
+                            0,
+                            (selectedQuota.totalQuotas ?? 0) -
+                              (selectedQuota.sponsoredQuotas ?? 0),
+                          )
+                          const isDisabled = q > maxAvail
                           const isSelected = quantity === q
                           return (
                             <button
                               key={q}
                               type="button"
+                              disabled={isDisabled}
                               aria-pressed={isSelected}
-                              onClick={() => setQuantity(q)}
-                              className={`rounded-xl border py-2 text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
-                                isSelected
-                                  ? 'border-brand bg-brand text-white shadow-2xs'
-                                  : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                              onClick={() => {
+                                setQuantity(q)
+                                setSponsorError('')
+                              }}
+                              className={`rounded-xl border py-2 text-center transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                                isDisabled
+                                  ? 'border-stone-200 bg-stone-50 text-stone-400 opacity-50 cursor-not-allowed'
+                                  : isSelected
+                                    ? 'border-brand bg-brand text-white shadow-2xs cursor-pointer'
+                                    : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100 cursor-pointer'
                               }`}
                             >
                               <span className="block text-xs font-extrabold tabular-nums">
@@ -871,13 +932,13 @@ export function SponsorshipQuotasPage({
                           </button>
 
                           <div className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px]">
-                            <span className="font-mono font-semibold text-stone-700">
+                            <span className="min-w-0 flex-1 break-all font-mono font-semibold text-stone-700">
                               Chave Pix: {selectedPixInfo.pixKeyDisplay}
                             </span>
                             <button
                               type="button"
                               onClick={handleCopyPixKey}
-                              className="inline-flex items-center gap-1 font-bold text-brand hover:underline cursor-pointer"
+                              className="inline-flex shrink-0 items-center gap-1 font-bold text-brand hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                             >
                               {copiedPixKey ? (
                                 <>
@@ -915,7 +976,7 @@ export function SponsorshipQuotasPage({
                       <Dialog.Close asChild>
                         <button
                           type="button"
-                          className="rounded-xl bg-stone-100 px-3.5 py-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                          className="rounded-xl bg-stone-100 px-3.5 py-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                         >
                           Cancelar
                         </button>
@@ -923,10 +984,15 @@ export function SponsorshipQuotasPage({
 
                       <button
                         type="submit"
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                        disabled={isSponsorSubmitting}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                       >
                         <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                        <span>Já fiz o Pix · Confirmar cota</span>
+                        <span>
+                          {isSponsorSubmitting
+                            ? 'Confirmando...'
+                            : 'Já fiz o Pix · Confirmar cota'}
+                        </span>
                       </button>
                     </div>
                   </form>
@@ -1241,9 +1307,14 @@ export function SponsorshipQuotasPage({
                 </Dialog.Close>
                 <button
                   type="submit"
-                  className="rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white hover:bg-brand-hover cursor-pointer"
+                  disabled={isQuotaSubmitting}
+                  className="rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
-                  {editingQuotaId ? 'Salvar alterações' : 'Publicar cota'}
+                  {isQuotaSubmitting
+                    ? 'Salvando...'
+                    : editingQuotaId
+                      ? 'Salvar alterações'
+                      : 'Publicar cota'}
                 </button>
               </div>
             </form>

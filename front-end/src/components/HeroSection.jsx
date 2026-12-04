@@ -15,10 +15,10 @@ export function HeroSection({
         >
           {branding?.heroTitle || 'Adote, acolha ou apadrinhe.'}
         </h1>
-        <h2 className="text-[0.95rem] leading-relaxed font-normal text-stone-600">
+        <p className="text-[0.95rem] leading-relaxed font-normal text-stone-600">
           {branding?.heroSubtitle ||
             'Proteção animal com selo sanitário e prestação de contas em tempo real.'}
-        </h2>
+        </p>
       </div>
 
       <button

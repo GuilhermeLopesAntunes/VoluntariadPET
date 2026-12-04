@@ -34,7 +34,7 @@ public class AdoptionRecord {
     @JoinColumn(name = "animal_id")
     private RescuedAnimal animal;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "origin_pen_id")
     private FairPen originPen;
 

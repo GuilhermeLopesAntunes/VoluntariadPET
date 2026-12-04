@@ -1,5 +1,6 @@
 package br.org.voluntariadpet.api.controller;
 
+import br.org.voluntariadpet.api.config.storage.MediaStorageService;
 import br.org.voluntariadpet.api.config.tenant.TenantContext;
 import java.sql.Connection;
 import java.time.OffsetDateTime;
@@ -17,9 +18,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class HealthCheckController {
 
     private final DataSource dataSource;
+    private final MediaStorageService mediaStorageService;
 
-    public HealthCheckController(DataSource dataSource) {
+    public HealthCheckController(DataSource dataSource, MediaStorageService mediaStorageService) {
         this.dataSource = dataSource;
+        this.mediaStorageService = mediaStorageService;
     }
 
     @GetMapping
@@ -27,6 +30,7 @@ public class HealthCheckController {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("service", "voluntariadpet-api");
         response.put("tenant", TenantContext.getTenantId());
+        response.put("storage", mediaStorageService.isCloudinaryActive() ? "cloudinary" : "database-base64");
         response.put("timestamp", OffsetDateTime.now().toString());
 
         try (Connection connection = dataSource.getConnection()) {

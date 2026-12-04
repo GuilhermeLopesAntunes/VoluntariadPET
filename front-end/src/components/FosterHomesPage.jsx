@@ -16,7 +16,6 @@ import {
   FOSTER_TAG_OPTIONS,
   INITIAL_ANIMAL_FORM,
   SUPPLY_SUGGESTIONS,
-  createEntityId,
   normalizeSearchText,
 } from '../data/fosterHomesData'
 import { DEFAULT_DDI } from '../data/staffLoginData'
@@ -28,10 +27,13 @@ import { WhatsAppInput } from './WhatsAppInput'
 
 export function FosterHomesPage({
   onBack,
+  isAdmin = true,
+  branding,
   homes: externalHomes,
   onHomesChange,
   animals: externalAnimals,
   onAnimalsChange,
+  onNotify,
 }) {
   const [internalHomes, setInternalHomes] = useState([])
   const [internalAnimals, setInternalAnimals] = useState([])
@@ -54,6 +56,7 @@ export function FosterHomesPage({
   const [newPhone, setNewPhone] = useState('')
   const [selectedTags, setSelectedTags] = useState(['Cachorros', 'Porte médio'])
   const [formError, setFormError] = useState('')
+  const [isSavingHome, setIsSavingHome] = useState(false)
 
   // Estado do modal "Alocar animal no LT" (abre ao clicar em cima do LT)
   const [selectedHomeId, setSelectedHomeId] = useState(null)
@@ -62,6 +65,7 @@ export function FosterHomesPage({
   const [newAnimalForm, setNewAnimalForm] = useState(INITIAL_ANIMAL_FORM)
   const [suppliesDescription, setSuppliesDescription] = useState('')
   const [allocateError, setAllocateError] = useState('')
+  const [isAllocating, setIsAllocating] = useState(false)
 
   const selectedHome =
     homes.find((home) => home.id === selectedHomeId) ?? null
@@ -142,8 +146,18 @@ export function FosterHomesPage({
     setNewNeighborhood(home.neighborhood ?? '')
     setNewCapacity(String(home.capacity ?? 3))
     setNewOccupied(String(home.occupied ?? 0))
-    setNewDdi(DEFAULT_DDI)
-    setNewPhone(home.phoneDisplay ?? '')
+
+    // Preserva DDI internacional quando phoneDisplay começa com "+XXX ..."
+    const rawPhoneDisplay = String(home.phoneDisplay ?? '').trim()
+    const intlMatch = rawPhoneDisplay.match(/^(\+\d{1,3})\s+(.+)$/)
+    if (intlMatch) {
+      setNewDdi(intlMatch[1])
+      setNewPhone(intlMatch[2])
+    } else {
+      setNewDdi(DEFAULT_DDI)
+      setNewPhone(rawPhoneDisplay)
+    }
+
     setSelectedTags(
       Array.isArray(home.tags) ? home.tags.map((t) => t.label) : [],
     )
@@ -151,9 +165,18 @@ export function FosterHomesPage({
     setCreateOpen(true)
   }
 
-  function handleDeleteHome(home) {
-    setHomes((prev) => prev.filter((item) => item.id !== home.id))
-    api.deleteFosterHome(home.id).catch(() => {})
+  async function handleDeleteHome(home) {
+    try {
+      await api.deleteFosterHome(home.id)
+      setHomes((prev) => prev.filter((item) => item.id !== home.id))
+      onNotify?.(`Lar temporário "${home.name}" excluído.`, 'success')
+    } catch (err) {
+      onNotify?.(
+        err?.message ||
+          'Não foi possível excluir este lar temporário. Verifique se ainda há animais alocados.',
+        'error',
+      )
+    }
   }
 
   function toggleTag(tagLabel) {
@@ -165,8 +188,9 @@ export function FosterHomesPage({
     setFormError('')
   }
 
-  function handleCreateSubmit(event) {
+  async function handleCreateSubmit(event) {
     event.preventDefault()
+    if (isSavingHome) return
 
     const cleanName = newName.trim()
     const cleanNeighborhood = newNeighborhood.trim()
@@ -180,8 +204,8 @@ export function FosterHomesPage({
       return
     }
 
-    if (!Number.isFinite(capacityNum) || capacityNum < 1) {
-      setFormError('Informe uma capacidade máxima de pelo menos 1 animal.')
+    if (!Number.isFinite(capacityNum) || capacityNum < 1 || capacityNum > 50) {
+      setFormError('Informe uma capacidade máxima entre 1 e 50 animais.')
       return
     }
 
@@ -204,42 +228,7 @@ export function FosterHomesPage({
       selectedTags.includes(option.label),
     )
 
-    if (editingHomeId) {
-      const updatedHomePayload = {
-        id: editingHomeId,
-        name: cleanName,
-        neighborhood: cleanNeighborhood,
-        occupied: occupiedNum,
-        capacity: capacityNum,
-        isSpecial: tags.some((tag) => tag.special),
-        tags,
-        phoneDisplay: newDdi === '+55' ? newPhone : `${newDdi} ${newPhone}`,
-        whatsappNumber: `${ddiDigits}${phoneDigits}`,
-      }
-
-      setHomes((prev) =>
-        prev.map((h) =>
-          h.id === editingHomeId ? { ...h, ...updatedHomePayload } : h,
-        ),
-      )
-      setCreateOpen(false)
-      resetCreateForm()
-
-      api
-        .updateFosterHome(editingHomeId, updatedHomePayload)
-        .then((saved) => {
-          if (saved?.id) {
-            setHomes((prev) =>
-              prev.map((h) => (h.id === saved.id ? saved : h)),
-            )
-          }
-        })
-        .catch(() => {})
-      return
-    }
-
-    const createdHome = {
-      id: createEntityId('lar'),
+    const payload = {
       name: cleanName,
       neighborhood: cleanNeighborhood,
       occupied: occupiedNum,
@@ -248,23 +237,36 @@ export function FosterHomesPage({
       tags,
       phoneDisplay: newDdi === '+55' ? newPhone : `${newDdi} ${newPhone}`,
       whatsappNumber: `${ddiDigits}${phoneDigits}`,
-      allocatedAnimals: [],
     }
 
-    setHomes((prev) => [createdHome, ...prev])
-    setCreateOpen(false)
-    resetCreateForm()
-
-    api
-      .createFosterHome(createdHome)
-      .then((saved) => {
+    setIsSavingHome(true)
+    setFormError('')
+    try {
+      if (editingHomeId) {
+        const saved = await api.updateFosterHome(editingHomeId, payload)
         if (saved?.id) {
           setHomes((prev) =>
-            prev.map((h) => (h.id === createdHome.id ? saved : h)),
+            prev.map((h) => (h.id === saved.id ? saved : h)),
           )
         }
-      })
-      .catch(() => {})
+        onNotify?.('Lar temporário atualizado com sucesso!', 'success')
+      } else {
+        const saved = await api.createFosterHome(payload)
+        if (saved?.id) {
+          setHomes((prev) => [saved, ...prev])
+        }
+        onNotify?.('Lar temporário cadastrado com sucesso!', 'success')
+      }
+      setCreateOpen(false)
+      resetCreateForm()
+    } catch (err) {
+      setFormError(
+        err?.message ||
+          'Não foi possível salvar o lar temporário. Tente novamente.',
+      )
+    } finally {
+      setIsSavingHome(false)
+    }
   }
 
   function handleOpenAllocate(home) {
@@ -291,38 +293,35 @@ export function FosterHomesPage({
     })
   }
 
-  function handleRemoveAllocation(homeId, allocationId) {
-    setHomes((prev) =>
-      prev.map((home) => {
-        if (home.id !== homeId) return home
-        const nextList = (home.allocatedAnimals ?? []).filter(
-          (item) => item.id !== allocationId,
+  async function handleRemoveAllocation(homeId, allocationId) {
+    try {
+      const updatedHome = await api.removeFosterAllocation(homeId, allocationId)
+      if (updatedHome?.id) {
+        setHomes((prev) =>
+          prev.map((h) => (h.id === updatedHome.id ? updatedHome : h)),
         )
-        return {
-          ...home,
-          occupied: Math.max(0, home.occupied - 1),
-          allocatedAnimals: nextList,
-        }
-      }),
-    )
-
-    api
-      .removeFosterAllocation(homeId, allocationId)
-      .then((updatedHome) => {
-        if (updatedHome?.id) {
-          setHomes((prev) =>
-            prev.map((h) => (h.id === updatedHome.id ? updatedHome : h)),
-          )
-        }
-      })
-      .catch(() => {})
+      }
+      onNotify?.('Animal removido do lar temporário.', 'success')
+    } catch (err) {
+      onNotify?.(
+        err?.message || 'Não foi possível remover a alocação do animal.',
+        'error',
+      )
+    }
   }
 
-  function handleAllocateSubmit(event) {
+  async function handleAllocateSubmit(event) {
     event.preventDefault()
-    if (!selectedHome) return
+    if (!selectedHome || isAllocating) return
 
-    let animalToAllocate = null
+    if (selectedHome.occupied >= selectedHome.capacity) {
+      setAllocateError(
+        `Este Lar Temporário já atingiu a capacidade máxima (${selectedHome.occupied}/${selectedHome.capacity}). Libere uma vaga ou amplie a capacidade na edição do LT.`,
+      )
+      return
+    }
+
+    let animalPayload = null
 
     if (animalMode === 'create') {
       const cleanAnimalName = newAnimalForm.name.trim()
@@ -331,9 +330,8 @@ export function FosterHomesPage({
         return
       }
 
-      animalToAllocate = {
-        id: createEntityId('pet'),
-        photo: newAnimalForm.photo,
+      animalPayload = {
+        photo: newAnimalForm.photo ?? null,
         name: cleanAnimalName,
         species: newAnimalForm.species,
         sex: newAnimalForm.sex,
@@ -342,65 +340,79 @@ export function FosterHomesPage({
         story: newAnimalForm.story.trim(),
         healthChecklist: newAnimalForm.healthChecklist ?? [],
       }
-
-      setAnimals((prev) => [animalToAllocate, ...prev])
     } else {
-      animalToAllocate =
+      const chosen =
         availableAnimals.find((item) => item.id === selectedAnimalId) ?? null
 
-      if (!animalToAllocate) {
+      if (!chosen) {
         setAllocateError(
           'Selecione um animal da lista ou mude para "Criar animal".',
         )
         return
       }
+      animalPayload = chosen
     }
 
     const cleanSupplies = suppliesDescription.trim()
-
-    const newAllocation = {
-      id: createEntityId('alloc'),
-      animalId: animalToAllocate.id,
-      photo: animalToAllocate.photo ?? null,
-      name: animalToAllocate.name,
-      species: animalToAllocate.species,
-      sex: animalToAllocate.sex,
-      size: animalToAllocate.size,
-      story: animalToAllocate.story ?? '',
-      healthChecklist: animalToAllocate.healthChecklist ?? [],
-      supplies: cleanSupplies,
-    }
-
-    setHomes((prev) =>
-      prev.map((home) => {
-        if (home.id !== selectedHome.id) return home
-        const nextOccupied = home.occupied + 1
-        const nextCapacity = Math.max(home.capacity, nextOccupied)
-        return {
-          ...home,
-          occupied: nextOccupied,
-          capacity: nextCapacity,
-          allocatedAnimals: [newAllocation, ...(home.allocatedAnimals ?? [])],
-        }
-      }),
+    const previousAllocIds = new Set(
+      (selectedHome.allocatedAnimals ?? []).map((item) => item.id),
     )
 
-    api
-      .allocateAnimalToFosterHome(selectedHome.id, {
-        animalId: animalMode === 'select' ? animalToAllocate.id : null,
-        newAnimal: animalMode === 'create' ? animalToAllocate : null,
-        supplies: cleanSupplies,
-      })
-      .then((updatedHome) => {
-        if (updatedHome?.id) {
-          setHomes((prev) =>
-            prev.map((h) => (h.id === updatedHome.id ? updatedHome : h)),
-          )
-        }
-      })
-      .catch(() => {})
+    setIsAllocating(true)
+    setAllocateError('')
+    try {
+      const updatedHome = await api.allocateAnimalToFosterHome(
+        selectedHome.id,
+        {
+          animalId: animalMode === 'select' ? animalPayload.id : null,
+          newAnimal: animalMode === 'create' ? animalPayload : null,
+          supplies: cleanSupplies,
+        },
+      )
 
-    handleCloseAllocate()
+      if (updatedHome?.id) {
+        setHomes((prev) =>
+          prev.map((h) => (h.id === updatedHome.id ? updatedHome : h)),
+        )
+        // Se um animal novo foi criado no back-end, sincroniza com o ID real do servidor
+        if (animalMode === 'create') {
+          const createdAlloc =
+            (updatedHome.allocatedAnimals ?? []).find(
+              (item) => !previousAllocIds.has(item.id),
+            ) ?? updatedHome.allocatedAnimals?.[0]
+          if (createdAlloc?.animalId) {
+            const syncedAnimal = {
+              id: createdAlloc.animalId,
+              photo: createdAlloc.photo ?? animalPayload.photo ?? null,
+              name: createdAlloc.name || animalPayload.name,
+              species: createdAlloc.species || animalPayload.species,
+              sex: createdAlloc.sex || animalPayload.sex,
+              size: createdAlloc.size || animalPayload.size,
+              weight: animalPayload.weight ?? '',
+              story: createdAlloc.story ?? animalPayload.story ?? '',
+              healthChecklist:
+                createdAlloc.healthChecklist ??
+                animalPayload.healthChecklist ??
+                [],
+            }
+            setAnimals((prev) =>
+              prev.some((a) => a.id === syncedAnimal.id)
+                ? prev
+                : [syncedAnimal, ...prev],
+            )
+          }
+        }
+      }
+      onNotify?.('Animal alocado no lar temporário!', 'success')
+      handleCloseAllocate()
+    } catch (err) {
+      setAllocateError(
+        err?.message ||
+          'Não foi possível alocar o animal neste lar temporário.',
+      )
+    } finally {
+      setIsAllocating(false)
+    }
   }
 
   return (
@@ -508,9 +520,14 @@ export function FosterHomesPage({
                 <FosterHomeCard
                   key={home.id}
                   home={home}
+                  ongName={branding?.ongName}
                   onSelect={handleOpenAllocate}
-                  onEdit={handleOpenEditHome}
-                  onDelete={(target) => setConfirmDeleteHome(target)}
+                  onEdit={isAdmin ? handleOpenEditHome : undefined}
+                  onDelete={
+                    isAdmin
+                      ? (target) => setConfirmDeleteHome(target)
+                      : undefined
+                  }
                 />
               ))
             ) : (
@@ -591,9 +608,9 @@ export function FosterHomesPage({
 
                 {selectedHome.occupied >= selectedHome.capacity && (
                   <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
-                    Este LT está com a capacidade máxima ({selectedHome.occupied}/
-                    {selectedHome.capacity}). Ao confirmar uma nova alocação, a
-                    capacidade será ampliada automaticamente.
+                    Este LT atingiu a capacidade máxima ({selectedHome.occupied}/
+                    {selectedHome.capacity}). Libere uma vaga ou amplie a
+                    capacidade na edição do LT para alocar outro animal.
                   </div>
                 )}
 
@@ -890,11 +907,17 @@ export function FosterHomesPage({
                     </Dialog.Close>
                     <button
                       type="submit"
-                      className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                      disabled={
+                        isAllocating ||
+                        selectedHome.occupied >= selectedHome.capacity
+                      }
+                      className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                     >
-                      {animalMode === 'create'
-                        ? 'Criar e alocar no LT'
-                        : 'Alocar animal'}
+                      {isAllocating
+                        ? 'Alocando...'
+                        : animalMode === 'create'
+                          ? 'Criar e alocar no LT'
+                          : 'Alocar animal'}
                     </button>
                   </div>
                 </form>
@@ -1084,9 +1107,10 @@ export function FosterHomesPage({
                 </Dialog.Close>
                 <button
                   type="submit"
-                  className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                  disabled={isSavingHome}
+                  className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
-                  Salvar LT
+                  {isSavingHome ? 'Salvando...' : 'Salvar LT'}
                 </button>
               </div>
             </form>

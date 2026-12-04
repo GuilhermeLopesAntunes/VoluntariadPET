@@ -2,9 +2,14 @@ package br.org.voluntariadpet.api.config.tenant;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import jakarta.annotation.PreDestroy;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,6 +18,10 @@ import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
 
 @Configuration
 public class TenantDataSourceConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(TenantDataSourceConfig.class);
+
+    private final List<HikariDataSource> managedPools = new CopyOnWriteArrayList<>();
 
     @Bean
     @Primary
@@ -34,12 +43,18 @@ public class TenantDataSourceConfig {
             hikari.setPassword(password);
             hikari.setDriverClassName("com.mysql.cj.jdbc.Driver");
             hikari.setPoolName("hikari-" + tenant.id());
-            hikari.setMaximumPoolSize(4);
+            // Otimizado para Aiven MySQL Free + Render Free (512 MB RAM) com múltiplos tenants
+            hikari.setMaximumPoolSize(3);
             hikari.setMinimumIdle(1);
+            hikari.setMaxLifetime(600_000L);
+            hikari.setKeepaliveTime(120_000L);
+            hikari.setIdleTimeout(300_000L);
+            hikari.setConnectionTimeout(15_000L);
             // Permite criar o pool mesmo se o database do tenant secundário ainda for criado pelo TenantSchemaInitializer
             hikari.setInitializationFailTimeout(-1);
 
             HikariDataSource ds = new HikariDataSource(hikari);
+            managedPools.add(ds);
             targetDataSources.put(tenant.id(), ds);
 
             if (tenant.id().equals(tenantProps.getDefaultTenantId())) {
@@ -61,6 +76,20 @@ public class TenantDataSourceConfig {
         routingDataSource.setDefaultTargetDataSource(defaultDataSource);
         routingDataSource.afterPropertiesSet();
         return routingDataSource;
+    }
+
+    @PreDestroy
+    public void closeAllPools() {
+        for (HikariDataSource ds : managedPools) {
+            try {
+                if (!ds.isClosed()) {
+                    ds.close();
+                }
+            } catch (Exception ex) {
+                log.warn("Erro ao encerrar pool Hikari '{}': {}", ds.getPoolName(), ex.getMessage());
+            }
+        }
+        managedPools.clear();
     }
 
     public static String replaceDatabaseInJdbcUrl(String jdbcUrl, String newDbName) {

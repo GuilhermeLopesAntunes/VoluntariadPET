@@ -56,7 +56,9 @@ public class FosterHomeService {
         List<FosterTag> tags = new ArrayList<>();
         if (req.tags() != null) {
             for (TagDto t : req.tags()) {
-                tags.add(new FosterTag(t.label(), t.special()));
+                if (t != null && t.label() != null && !t.label().isBlank()) {
+                    tags.add(new FosterTag(t.label().trim(), t.special()));
+                }
             }
         }
         boolean special = tags.stream().anyMatch(FosterTag::isSpecial);
@@ -113,7 +115,9 @@ public class FosterHomeService {
         if (req.tags() != null) {
             List<FosterTag> tags = new ArrayList<>();
             for (TagDto t : req.tags()) {
-                tags.add(new FosterTag(t.label(), t.special()));
+                if (t != null && t.label() != null && !t.label().isBlank()) {
+                    tags.add(new FosterTag(t.label().trim(), t.special()));
+                }
             }
             home.setTags(tags);
             home.setSpecial(tags.stream().anyMatch(FosterTag::isSpecial));

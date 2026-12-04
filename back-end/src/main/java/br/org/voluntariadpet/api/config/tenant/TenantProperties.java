@@ -54,10 +54,9 @@ public class TenantProperties {
         if (tenantsJson.isBlank()) {
             String defaultDb = extractDatabaseName(baseDatasourceUrl);
             parsed = List.of(
-                    new TenantDefinition(defaultTenantId, defaultDb, List.of("localhost", "127.0.0.1")),
-                    new TenantDefinition("ong2", "voluntariadpet_ong2", List.of("ong2.localhost"))
+                    new TenantDefinition(defaultTenantId, defaultDb, List.of("localhost", "127.0.0.1"))
             );
-            log.info("APP_TENANTS_JSON vazio — inicializados 2 tenants padrão: {} ({}) e ong2 (voluntariadpet_ong2)",
+            log.info("APP_TENANTS_JSON vazio — inicializado tenant único padrão: {} ({})",
                     defaultTenantId, defaultDb);
         } else {
             try {
@@ -116,6 +115,7 @@ public class TenantProperties {
         this.tenants = Collections.unmodifiableList(parsed);
         this.tenantsById = Collections.unmodifiableMap(byId);
         this.hostToTenantId = Collections.unmodifiableMap(byHost);
+        TenantContext.setDefaultTenantId(this.defaultTenantId);
     }
 
     public List<TenantDefinition> getTenants() {

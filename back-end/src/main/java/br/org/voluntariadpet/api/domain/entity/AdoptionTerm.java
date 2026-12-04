@@ -34,6 +34,7 @@ public class AdoptionTerm {
     @JoinColumn(name = "adoption_record_id")
     private AdoptionRecord adoptionRecord;
 
+    @Column(unique = true, length = 60)
     private String protocol;
 
     private String adopterName;

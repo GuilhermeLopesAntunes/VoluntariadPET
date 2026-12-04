@@ -4,10 +4,14 @@ const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_URL || ''
 const ENV_TENANT_ID = (import.meta.env.VITE_TENANT_ID || '').trim().toLowerCase()
 const SESSION_STORAGE_TENANT_KEY = 'voluntariadpet_active_tenant'
 
-export function resolveActiveTenantId() {
+export function resolveActiveTenantId(searchOverride) {
   if (typeof window !== 'undefined') {
     try {
-      const params = new URLSearchParams(window.location.search)
+      const searchStr =
+        typeof searchOverride === 'string'
+          ? searchOverride
+          : window.location.search
+      const params = new URLSearchParams(searchStr)
       const fromUrl = (params.get('ong') || params.get('tenant') || '')
         .trim()
         .toLowerCase()
@@ -33,13 +37,6 @@ export function getAuthSessionStorageKey() {
   return tenant
     ? `voluntariadpet_auth_session_${tenant}`
     : 'voluntariadpet_auth_session'
-}
-
-export function getViewSessionStorageKey() {
-  const tenant = resolveActiveTenantId()
-  return tenant
-    ? `voluntariadpet_active_view_${tenant}`
-    : 'voluntariadpet_active_view'
 }
 
 let unauthorizedHandler = null
@@ -71,8 +68,9 @@ async function requestJson(path, options = {}) {
 
   const token = getStoredAuthToken()
   const tenantId = resolveActiveTenantId()
+  const hasBody = options.body !== undefined && options.body !== null
   const headers = {
-    'Content-Type': 'application/json',
+    ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
     ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
@@ -111,7 +109,16 @@ async function requestJson(path, options = {}) {
     return null
   }
 
-  return response.json()
+  const rawText = await response.text()
+  if (!rawText) {
+    return null
+  }
+
+  try {
+    return JSON.parse(rawText)
+  } catch {
+    throw new Error('Resposta inesperada do servidor. Tente novamente.')
+  }
 }
 
 export const api = {

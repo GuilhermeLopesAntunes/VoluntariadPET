@@ -37,6 +37,7 @@ export function BecomeFosterHomePage({
   const [notes, setNotes] = useState('')
   const [acceptedCommitment, setAcceptedCommitment] = useState(true)
   const [formError, setFormError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [registeredHome, setRegisteredHome] = useState(null)
 
   function toggleTag(tagLabel) {
@@ -48,8 +49,9 @@ export function BecomeFosterHomePage({
     setFormError('')
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+    if (isSubmitting) return
 
     const cleanPersonName = volunteerName.trim()
     const cleanNeighborhood = neighborhood.trim()
@@ -72,8 +74,8 @@ export function BecomeFosterHomePage({
       return
     }
 
-    if (!Number.isFinite(capacityNum) || capacityNum < 1) {
-      setFormError('Informe uma capacidade de pelo menos 1 vaga disponível.')
+    if (!Number.isFinite(capacityNum) || capacityNum < 1 || capacityNum > 20) {
+      setFormError('Informe uma capacidade entre 1 e 20 vagas disponíveis.')
       return
     }
 
@@ -113,10 +115,20 @@ export function BecomeFosterHomePage({
       allocatedAnimals: [],
     }
 
-    onRegisterFosterHome?.(newFosterHome)
-    setRegisteredHome(newFosterHome)
+    setIsSubmitting(true)
     setFormError('')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    try {
+      await onRegisterFosterHome?.(newFosterHome)
+      setRegisteredHome(newFosterHome)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      setFormError(
+        err?.message ||
+          'Não foi possível salvar seu cadastro de Lar Temporário. Tente novamente.',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   function handleRegisterAnother() {
@@ -549,10 +561,15 @@ export function BecomeFosterHomePage({
 
                 <button
                   type="submit"
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                  disabled={isSubmitting}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-hover active:scale-[0.99] disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Cadastrar meu Lar Temporário</span>
+                  <span>
+                    {isSubmitting
+                      ? 'Salvando cadastro...'
+                      : 'Cadastrar meu Lar Temporário'}
+                  </span>
                 </button>
               </form>
             </section>

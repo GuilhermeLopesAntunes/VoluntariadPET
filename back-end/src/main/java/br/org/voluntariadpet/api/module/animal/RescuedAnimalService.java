@@ -108,7 +108,10 @@ public class RescuedAnimalService {
             pet.setWeight(req.weight().trim());
         }
         if (req.photo() != null) {
-            pet.setPhotoUrl(mediaStorageService.storeImageIfDataUrl(req.photo(), "animals"));
+            String previousPhotoUrl = pet.getPhotoUrl();
+            String nextPhotoUrl = mediaStorageService.storeImageIfDataUrl(req.photo(), "animals");
+            pet.setPhotoUrl(nextPhotoUrl);
+            mediaStorageService.deleteImageIfReplaced(previousPhotoUrl, nextPhotoUrl);
         }
         if (req.story() != null) {
             pet.setStory(req.story().trim());
@@ -166,8 +169,10 @@ public class RescuedAnimalService {
             sosRepo.save(sos);
         }
 
+        String previousPhotoUrl = pet.getPhotoUrl();
         animalRepo.delete(pet);
         animalRepo.flush();
+        mediaStorageService.deleteImageIfManaged(previousPhotoUrl);
         return Map.of("deletedId", id, "status", "DELETED");
     }
 

@@ -88,7 +88,7 @@ export function WhatsAppInput({
           value={phone}
           onChange={handlePhoneInput}
           placeholder={ddi === '+55' ? '(38) 99999-9999' : 'Número com código de área'}
-          maxLength={ddi === '+55' ? 15 : 15}
+          maxLength={20}
           className="min-w-0 flex-1 rounded-r-xl bg-transparent px-3 py-2.5 text-sm text-stone-900 tabular-nums placeholder:text-stone-400 focus:outline-none"
         />
       </div>

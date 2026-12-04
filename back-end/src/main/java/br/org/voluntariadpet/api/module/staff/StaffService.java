@@ -85,8 +85,15 @@ public class StaffService {
         }
 
         String tenantId = TenantContext.getTenantId();
-        String rateKey = tenantId + "|" + (clientIp == null || clientIp.isBlank() ? "unknown" : clientIp.trim()) + "|" + targetDigits;
-        loginRateLimiter.checkAllowed(rateKey);
+        String safeIp = (clientIp == null || clientIp.isBlank()) ? "unknown" : clientIp.trim();
+        String phoneOnlyDigits = phone.replaceAll("\\D", "");
+        String canonicalPhoneKey = phoneOnlyDigits.length() >= 8 ? phoneOnlyDigits : targetDigits;
+        String accountRateKey = tenantId + "|acct|" + canonicalPhoneKey;
+        String ipRateKey = tenantId + "|ip|" + safeIp;
+
+        // Bloqueia força bruta tanto por conta (independente de IP/DDI) quanto por IP (credential stuffing)
+        loginRateLimiter.checkAllowed(accountRateKey);
+        loginRateLimiter.checkAllowed(ipRateKey, LoginRateLimiter.MAX_IP_LOGIN_ATTEMPTS);
 
         StaffMember member = findMemberByPhoneDigits(ddi, phone, targetDigits).orElse(null);
 
@@ -94,7 +101,8 @@ public class StaffService {
             boolean hasPending = requestRepo.findByStatusOrderByRequestedAtDesc(AccessRequestStatus.PENDENTE)
                     .stream()
                     .anyMatch(r -> normalizeWhatsappDigits(r.getDdi(), r.getPhone()).equals(targetDigits));
-            loginRateLimiter.recordFailure(rateKey);
+            loginRateLimiter.recordFailure(accountRateKey);
+            loginRateLimiter.recordFailure(ipRateKey);
             if (hasPending) {
                 throw new ResponseStatusException(
                         HttpStatus.UNAUTHORIZED,
@@ -105,11 +113,12 @@ public class StaffService {
         }
 
         if (!member.authenticate(req.pin().trim())) {
-            loginRateLimiter.recordFailure(rateKey);
+            loginRateLimiter.recordFailure(accountRateKey);
+            loginRateLimiter.recordFailure(ipRateKey);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "WhatsApp ou PIN incorretos.");
         }
 
-        loginRateLimiter.recordSuccess(rateKey);
+        loginRateLimiter.recordSuccess(accountRateKey);
         int tokenVersion = member.getTokenVersion() <= 0 ? 1 : member.getTokenVersion();
         String token = tokenService.issueToken(member.getId(), tokenVersion, tenantId);
         StaffRole systemRole = member.getSystemRole() != null ? member.getSystemRole() : StaffRole.VOLUNTEER;
@@ -184,17 +193,19 @@ public class StaffService {
         StaffAccessRequest req = requestRepo.findById(requestId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Solicitação não encontrada: " + requestId));
 
+        if (req.getStatus() != AccessRequestStatus.PENDENTE) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Esta solicitação já foi analisada anteriormente (" + req.getStatus().name() + ")."
+            );
+        }
+
         String ddi = (req.getDdi() == null || req.getDdi().isBlank()) ? "+55" : req.getDdi().trim();
         String phone = req.getPhone() == null ? "" : req.getPhone().trim();
         String digits = normalizeWhatsappDigits(ddi, phone);
+        boolean isPinRecovery = "RECUPERACAO_PIN".equalsIgnoreCase(req.getRequestType());
 
         StaffMember existing = findMemberByPhoneDigits(ddi, phone, digits).orElse(null);
-        if (existing != null && existing.isActive()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Já existe um membro ativo cadastrado com este WhatsApp. Use a aba 'Membros ativos' para gerenciar a conta."
-            );
-        }
 
         String pinHash;
         if (req.getRequestedPin() != null && !req.getRequestedPin().isBlank()) {
@@ -203,32 +214,49 @@ public class StaffService {
             throw new IllegalArgumentException("Solicitação sem PIN válido definido.");
         }
 
-        if (existing != null) {
+        if (isPinRecovery) {
+            if (existing == null || !existing.isActive()) {
+                throw new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Nenhuma conta ativa encontrada com este WhatsApp para redefinição de PIN."
+                );
+            }
             existing.setPinHash(pinHash);
             existing.setTokenVersion((existing.getTokenVersion() <= 0 ? 1 : existing.getTokenVersion()) + 1);
-            existing.setActive(true);
-            if (existing.getSystemRole() == null) {
-                existing.setSystemRole(StaffRole.VOLUNTEER);
-            }
-            if (req.getVolunteerName() != null && !req.getVolunteerName().isBlank()) {
-                existing.setName(req.getVolunteerName().trim());
-            }
-            if (req.getRequestedRole() != null && !req.getRequestedRole().isBlank()) {
-                existing.setRoles(req.getRequestedRole().trim());
-            }
             staffRepo.save(existing);
         } else {
-            staffRepo.save(StaffMember.builder()
-                    .name(req.getVolunteerName() != null && !req.getVolunteerName().isBlank() ? req.getVolunteerName().trim() : "Voluntário(a) Aprovado")
-                    .roles(req.getRequestedRole() != null && !req.getRequestedRole().isBlank() ? req.getRequestedRole().trim() : "Voluntário(a) · Equipe")
-                    .ddi(ddi)
-                    .phone(phone)
-                    .whatsappNumber(digits)
-                    .pinHash(pinHash)
-                    .systemRole(StaffRole.VOLUNTEER)
-                    .tokenVersion(1)
-                    .isActive(true)
-                    .build());
+            if (existing != null && existing.isActive()) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Já existe um membro ativo cadastrado com este WhatsApp. Use a aba 'Membros ativos' para gerenciar a conta."
+                );
+            }
+            if (existing != null) {
+                existing.setPinHash(pinHash);
+                existing.setTokenVersion((existing.getTokenVersion() <= 0 ? 1 : existing.getTokenVersion()) + 1);
+                existing.setActive(true);
+                // Segurança: reativação via solicitação de acesso SEMPRE recomeça como VOLUNTEER (evita escalação silenciosa de ex-ADMIN)
+                existing.setSystemRole(StaffRole.VOLUNTEER);
+                if (req.getVolunteerName() != null && !req.getVolunteerName().isBlank()) {
+                    existing.setName(req.getVolunteerName().trim());
+                }
+                if (req.getRequestedRole() != null && !req.getRequestedRole().isBlank()) {
+                    existing.setRoles(req.getRequestedRole().trim());
+                }
+                staffRepo.save(existing);
+            } else {
+                staffRepo.save(StaffMember.builder()
+                        .name(req.getVolunteerName() != null && !req.getVolunteerName().isBlank() ? req.getVolunteerName().trim() : "Voluntário(a) Aprovado")
+                        .roles(req.getRequestedRole() != null && !req.getRequestedRole().isBlank() ? req.getRequestedRole().trim() : "Voluntário(a) · Equipe")
+                        .ddi(ddi)
+                        .phone(phone)
+                        .whatsappNumber(digits)
+                        .pinHash(pinHash)
+                        .systemRole(StaffRole.VOLUNTEER)
+                        .tokenVersion(1)
+                        .isActive(true)
+                        .build());
+            }
         }
 
         if (reviewerStaffId != null && !reviewerStaffId.isBlank()) {
@@ -243,6 +271,12 @@ public class StaffService {
     public AccessRequestResponse rejectAccessRequest(String requestId, String reviewerStaffId) {
         StaffAccessRequest req = requestRepo.findById(requestId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Solicitação não encontrada: " + requestId));
+        if (req.getStatus() != AccessRequestStatus.PENDENTE) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Apenas solicitações pendentes podem ser recusadas."
+            );
+        }
         if (reviewerStaffId != null && !reviewerStaffId.isBlank()) {
             staffRepo.findById(reviewerStaffId).ifPresent(req::setReviewedByStaff);
         }
@@ -332,7 +366,9 @@ public class StaffService {
             sosRepo.save(alert);
         }
 
+        String previousPhotoUrl = target.getPhotoUrl();
         staffRepo.delete(target);
+        mediaStorageService.deleteImageIfManaged(previousPhotoUrl);
         return Map.of("deletedId", memberId, "status", "DELETED");
     }
 
@@ -349,12 +385,21 @@ public class StaffService {
         if (exact.isPresent()) return exact;
         Optional<StaffMember> byWa = staffRepo.findByWhatsappNumber(targetDigits);
         if (byWa.isPresent()) return byWa;
+        String cleanDdiDigits = ddi == null ? "55" : ddi.replaceAll("\\D", "");
         String phoneOnlyDigits = phone.replaceAll("\\D", "");
         return staffRepo.findAll().stream()
                 .filter(m -> {
                     String mWa = m.getWhatsappNumber() != null ? m.getWhatsappNumber().replaceAll("\\D", "") : "";
+                    if (mWa.equals(targetDigits)) {
+                        return true;
+                    }
+                    String mDdi = (m.getDdi() == null || m.getDdi().isBlank())
+                            ? "55"
+                            : m.getDdi().replaceAll("\\D", "");
                     String mPh = m.getPhone() != null ? m.getPhone().replaceAll("\\D", "") : "";
-                    return mWa.equals(targetDigits) || (!phoneOnlyDigits.isEmpty() && mPh.equals(phoneOnlyDigits));
+                    return !phoneOnlyDigits.isEmpty()
+                            && mDdi.equals(cleanDdiDigits)
+                            && mPh.equals(phoneOnlyDigits);
                 })
                 .findFirst();
     }
@@ -404,10 +449,15 @@ public class StaffService {
             MediaValidationUtil.validateImageOrDataUrl(req.photoUrl(), "foto de perfil");
         }
 
-        String storedPhotoUrl = req.photoUrl() != null
-                ? mediaStorageService.storeImageIfDataUrl(req.photoUrl(), "staff")
-                : null;
-        member.updateProfile(req.name(), req.roles(), storedPhotoUrl);
+        member.updateProfile(req.name(), req.roles(), null);
+        if (req.photoUrl() != null) {
+            String previousPhotoUrl = member.getPhotoUrl();
+            String nextPhotoUrl = req.photoUrl().isBlank()
+                    ? null
+                    : mediaStorageService.storeImageIfDataUrl(req.photoUrl(), "staff");
+            member.setPhotoUrl(nextPhotoUrl);
+            mediaStorageService.deleteImageIfReplaced(previousPhotoUrl, nextPhotoUrl);
+        }
         StaffMember saved = staffRepo.save(member);
         return toProfileResponse(saved);
     }
@@ -454,8 +504,14 @@ public class StaffService {
         if (req.iconName() != null && !req.iconName().isBlank()) {
             cfg.setIconName(req.iconName().trim());
         }
-        String storedLogoUrl = mediaStorageService.storeImageIfDataUrl(req.customLogoUrl(), "branding");
-        cfg.setCustomLogoUrl(storedLogoUrl);
+        if (req.customLogoUrl() != null) {
+            String previousLogoUrl = cfg.getCustomLogoUrl();
+            String nextLogoUrl = req.customLogoUrl().isBlank()
+                    ? null
+                    : mediaStorageService.storeImageIfDataUrl(req.customLogoUrl(), "branding");
+            cfg.setCustomLogoUrl(nextLogoUrl);
+            mediaStorageService.deleteImageIfReplaced(previousLogoUrl, nextLogoUrl);
+        }
         if (req.heroTitle() != null && !req.heroTitle().isBlank()) {
             cfg.setHeroTitle(req.heroTitle().trim());
         }

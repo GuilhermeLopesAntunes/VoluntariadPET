@@ -44,9 +44,10 @@ const ICON_MAP = {
 }
 
 function getInitials(name) {
-  return name
+  return String(name ?? '')
     .trim()
     .split(/\s+/)
+    .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? '')
     .join('')
@@ -87,9 +88,11 @@ export function StaffMenuPage({
   const [confirmDeleteMember, setConfirmDeleteMember] = useState(null)
   const [confirmResetOpen, setConfirmResetOpen] = useState(false)
   const [resetDone, setResetDone] = useState(false)
-  const [draftName, setDraftName] = useState(profile.name)
-  const [draftRoles, setDraftRoles] = useState(profile.roles)
-  const [draftPhoto, setDraftPhoto] = useState(profile.photo)
+  const [draftName, setDraftName] = useState(profile?.name ?? '')
+  const [draftRoles, setDraftRoles] = useState(profile?.roles ?? '')
+  const [draftPhoto, setDraftPhoto] = useState(profile?.photo ?? null)
+  const [profileError, setProfileError] = useState('')
+  const [isProfileSaving, setIsProfileSaving] = useState(false)
 
   function refreshTeamData() {
     if (!isAdmin) return
@@ -202,9 +205,10 @@ export function StaffMenuPage({
   ).length
 
   function handleOpenEdit() {
-    setDraftName(profile.name)
-    setDraftRoles(profile.roles)
-    setDraftPhoto(profile.photo)
+    setDraftName(profile?.name ?? '')
+    setDraftRoles(profile?.roles ?? '')
+    setDraftPhoto(profile?.photo ?? null)
+    setProfileError('')
     setEditOpen(true)
   }
 
@@ -220,24 +224,39 @@ export function StaffMenuPage({
       })
       if (compressed) {
         setDraftPhoto(compressed)
+        setProfileError('')
       }
-    } catch {
-      // erro tratado pelo limite de formato
+    } catch (err) {
+      setProfileError(
+        err?.message ||
+          'Formato de foto não suportado. Use JPG, PNG ou WEBP.',
+      )
     }
   }
 
-  function handleSaveProfile(event) {
+  async function handleSaveProfile(event) {
     event.preventDefault()
-    const cleanName = draftName.trim() || profile.name
-    const cleanRoles = draftRoles.trim() || profile.roles
+    if (isProfileSaving) return
+    const cleanName = draftName.trim() || profile?.name || ''
+    const cleanRoles = draftRoles.trim() || profile?.roles || ''
 
-    onUpdateProfile({
-      ...profile,
-      name: cleanName,
-      roles: cleanRoles,
-      photo: draftPhoto,
-    })
-    setEditOpen(false)
+    setIsProfileSaving(true)
+    setProfileError('')
+    try {
+      await onUpdateProfile?.({
+        ...profile,
+        name: cleanName,
+        roles: cleanRoles,
+        photo: draftPhoto,
+      })
+      setEditOpen(false)
+    } catch (err) {
+      setProfileError(
+        err?.message || 'Não foi possível salvar seu perfil. Tente novamente.',
+      )
+    } finally {
+      setIsProfileSaving(false)
+    }
   }
 
   const SelectedIcon = selectedItem ? ICON_MAP[selectedItem.iconName] : null
@@ -463,7 +482,12 @@ export function StaffMenuPage({
             </h2>
 
             <div className="space-y-2.5">
-              {FINANCIAL_ITEMS.map((item) => {
+              {FINANCIAL_ITEMS.filter(
+                (item) =>
+                  isAdmin ||
+                  (item.id !== 'lancar-despesa' &&
+                    item.id !== 'despesas-telegram'),
+              ).map((item) => {
                 const Icon = ICON_MAP[item.iconName]
                 return (
                   <HelpActionItem
@@ -521,12 +545,14 @@ export function StaffMenuPage({
             </h2>
 
             <div className="space-y-2.5">
-              <HelpActionItem
-                icon={Palette}
-                title="Personalizar site da ONG"
-                description="Paleta de cores, nome, ícone e textos da capa"
-                onClick={() => onOpenBranding?.()}
-              />
+              {isAdmin && (
+                <HelpActionItem
+                  icon={Palette}
+                  title="Personalizar site da ONG"
+                  description="Paleta de cores, nome, ícone e textos da capa"
+                  onClick={() => onOpenBranding?.()}
+                />
+              )}
 
               {PUBLIC_ITEMS.map((item) => {
                 const Icon = ICON_MAP[item.iconName]
@@ -621,7 +647,7 @@ export function StaffMenuPage({
       <Dialog.Root open={editOpen} onOpenChange={setEditOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <Dialog.Title className="text-lg font-bold text-stone-900">
@@ -672,7 +698,7 @@ export function StaffMenuPage({
                   <input
                     id="staff-profile-photo"
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     onChange={handlePhotoChange}
                     className="sr-only"
                   />
@@ -723,20 +749,30 @@ export function StaffMenuPage({
                 />
               </div>
 
+              {profileError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {profileError}
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-1">
                 <Dialog.Close asChild>
                   <button
                     type="button"
-                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer"
+                    className="rounded-xl bg-stone-100 px-4 py-2 text-sm font-semibold text-stone-800 hover:bg-stone-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   >
                     Cancelar
                   </button>
                 </Dialog.Close>
                 <button
                   type="submit"
-                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                  disabled={isProfileSaving}
+                  className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
-                  Salvar
+                  {isProfileSaving ? 'Salvando...' : 'Salvar'}
                 </button>
               </div>
             </form>
@@ -752,7 +788,7 @@ export function StaffMenuPage({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[2px]" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-32px)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-stone-200">
             {selectedItem && SelectedIcon && (
               <>
                 <div className="flex items-start justify-between gap-4">
@@ -1153,7 +1189,7 @@ export function StaffMenuPage({
         open={confirmResetOpen}
         onOpenChange={setConfirmResetOpen}
         title="Restaurar dados iniciais de demonstração?"
-        description="ATENÇÃO: Esta ação apagará todos os cadastros atuais no MySQL e restaurará os dados de demonstração. Deseja continuar?"
+        description="ATENÇÃO: Esta ação apagará todos os cadastros atuais e restaurará os dados de demonstração. Deseja continuar?"
         confirmLabel="Sim, restaurar tudo"
         onConfirm={async () => {
           try {

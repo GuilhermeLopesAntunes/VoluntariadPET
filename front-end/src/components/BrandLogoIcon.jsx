@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   Cat,
   Dog,
@@ -27,17 +28,22 @@ export function BrandLogoIcon({
   customLogoUrl = null,
   className = 'h-5 w-5',
 }) {
-  if (customLogoUrl) {
+  const [failedLogoUrl, setFailedLogoUrl] = useState(null)
+
+  if (customLogoUrl && failedLogoUrl !== customLogoUrl) {
     return (
       <img
         src={customLogoUrl}
         alt=""
         aria-hidden="true"
+        onError={() => setFailedLogoUrl(customLogoUrl)}
         className="h-full w-full object-cover"
       />
     )
   }
 
-  const IconComp = ICON_MAP[iconName] || PawPrint
+  const IconComp = Object.hasOwn(ICON_MAP, iconName)
+    ? ICON_MAP[iconName]
+    : PawPrint
   return <IconComp className={className} aria-hidden="true" />
 }

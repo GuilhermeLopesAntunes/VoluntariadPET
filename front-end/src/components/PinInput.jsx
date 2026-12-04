@@ -30,12 +30,28 @@ export function PinInput({
       return
     }
 
+    if (digits.length === 2 && value[index]) {
+      const replacementDigit =
+        digits[0] === value[index] ? digits[1] : digits[0]
+      next[index] = replacementDigit
+      onChange(next)
+      if (index < 3) {
+        focusSlot(index + 1)
+      }
+      return
+    }
+
     if (digits.length > 1) {
-      for (let offset = 0; offset < digits.length && index + offset < 4; offset += 1) {
-        next[index + offset] = digits[offset]
+      const startSlot = digits.length >= 4 ? 0 : index
+      for (
+        let offset = 0;
+        offset < digits.length && startSlot + offset < 4;
+        offset += 1
+      ) {
+        next[startSlot + offset] = digits[offset]
       }
       onChange(next)
-      focusSlot(Math.min(index + digits.length, 3))
+      focusSlot(Math.min(startSlot + digits.length, 3))
       return
     }
 
@@ -135,7 +151,6 @@ export function PinInput({
               inputMode="numeric"
               pattern="[0-9]*"
               autoComplete="one-time-code"
-              maxLength={1}
               value={value[slotIndex]}
               onChange={(event) => handleDigitChange(slotIndex, event.target.value)}
               onKeyDown={(event) => handleKeyDown(slotIndex, event)}
