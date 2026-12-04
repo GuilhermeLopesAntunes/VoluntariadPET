@@ -462,7 +462,7 @@ public class FinanceTransparencyService {
         }
         MediaValidationUtil.validateImageOrDataUrl(req.receiptPhoto(), "comprovante fiscal");
 
-        // Resolve o relatório ANTES de subir a mídia ao R2 para evitar objetos órfãos em caso de 404
+        // Resolve o relatório ANTES de subir a mídia ao storage externo para evitar objetos órfãos em caso de 404
         MonthlyTransparencyReport rep = resolveReportForMutation(req.monthId());
         String storedReceiptPhoto = mediaStorageService.storeImageIfDataUrl(req.receiptPhoto(), "receipts");
 

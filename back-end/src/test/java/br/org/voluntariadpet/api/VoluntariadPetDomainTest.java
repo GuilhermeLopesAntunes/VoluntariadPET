@@ -23,6 +23,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Map;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -329,56 +330,80 @@ class VoluntariadPetDomainTest {
     }
 
     @Test
-    void shouldRequirePublicUrlForR2AndEnforceTenantIsolationOnManagedKeyExtraction() {
-        // Sem publicUrl ou com endpoint S3 privado (*.r2.cloudflarestorage.com), R2 não deve ativar
-        MediaStorageService missingPublicUrl = new MediaStorageService(
-                true,
-                "https://acct123.r2.cloudflarestorage.com",
-                "ak",
-                "sk",
-                "voluntariadpet-media",
-                ""
-        );
-        Assertions.assertFalse(missingPublicUrl.isR2Active());
+    void shouldValidateCloudinaryCredentialsSignatureAndTenantIsolation() {
+        ObjectMapper mapper = new ObjectMapper();
 
-        MediaStorageService privatePublicUrl = new MediaStorageService(
-                true,
-                "https://acct123.r2.cloudflarestorage.com",
-                "ak",
-                "sk",
-                "voluntariadpet-media",
-                "https://acct123.r2.cloudflarestorage.com/voluntariadpet-media"
+        // Sem credenciais, Cloudinary não deve ativar
+        MediaStorageService missingCreds = new MediaStorageService(
+                true, "", "", "", "", "voluntariadpet", mapper
         );
-        Assertions.assertFalse(privatePublicUrl.isR2Active());
+        Assertions.assertFalse(missingCreds.isCloudinaryActive());
 
-        // Extração de chave gerenciada exige prefixo exato do tenant ativo (isolamento multi-tenant)
-        String base = "https://pub-abc123.r2.dev";
+        // Aceita CLOUDINARY_URL no formato padrão cloudinary://<api_key>:<api_secret>@<cloud_name>
+        MediaStorageService fromUrl = new MediaStorageService(
+                true,
+                "cloudinary://1234567890:secret-xyz@minha_ong_cloud",
+                "",
+                "",
+                "",
+                "voluntariadpet",
+                mapper
+        );
+        Assertions.assertTrue(fromUrl.isCloudinaryActive());
+
+        // Assinatura SHA-1 oficial do Cloudinary (parâmetros ordenados alfabeticamente + apiSecret)
+        // Vetor oficial da documentação Cloudinary:
+        // "eager=w_400,h_300,c_pad|w_260,h_200,c_crop&public_id=sample_image&timestamp=1315060510abcd"
+        String officialSignature = MediaStorageService.signCloudinaryParams(
+                Map.of(
+                        "timestamp", "1315060510",
+                        "public_id", "sample_image",
+                        "eager", "w_400,h_300,c_pad|w_260,h_200,c_crop"
+                ),
+                "abcd"
+        );
+        Assertions.assertEquals("bfd09f95f331f558cbd1320e67aa8d488770583e", officialSignature);
+
+        // Extração de public_id gerenciado exige prefixo exato <rootFolder>/<tenant>/
         Assertions.assertEquals(
-                "eusalvo/animals/foto-1.jpg",
-                MediaStorageService.extractManagedKeyForTenant(
-                        "https://pub-abc123.r2.dev/eusalvo/animals/foto-1.jpg",
-                        base,
+                "voluntariadpet/eusalvo/animals/foto-1",
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://res.cloudinary.com/minha_ong_cloud/image/upload/v1733330000/voluntariadpet/eusalvo/animals/foto-1.jpg",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
+                        "eusalvo"
+                )
+        );
+        Assertions.assertEquals(
+                "voluntariadpet/eusalvo/branding/logo-2",
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://res.cloudinary.com/minha_ong_cloud/image/upload/voluntariadpet/eusalvo/branding/logo-2.png",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
                         "eusalvo"
                 )
         );
         Assertions.assertNull(
-                MediaStorageService.extractManagedKeyForTenant(
-                        "https://pub-abc123.r2.dev/sosfelinos/animals/foto-1.jpg",
-                        base,
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://res.cloudinary.com/minha_ong_cloud/image/upload/v1733330000/voluntariadpet/sosfelinos/animals/foto-1.jpg",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
                         "eusalvo"
                 )
         );
         Assertions.assertNull(
-                MediaStorageService.extractManagedKeyForTenant(
-                        "https://pub-abc123.r2.dev/eusalvo/../sosfelinos/foto-1.jpg",
-                        base,
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://res.cloudinary.com/minha_ong_cloud/image/upload/voluntariadpet/eusalvo/../sosfelinos/foto-1.jpg",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
                         "eusalvo"
                 )
         );
         Assertions.assertNull(
-                MediaStorageService.extractManagedKeyForTenant(
-                        "https://outro-dominio.com/eusalvo/animals/foto-1.jpg",
-                        base,
+                MediaStorageService.extractManagedPublicIdForTenant(
+                        "https://outro-dominio.com/voluntariadpet/eusalvo/animals/foto-1.jpg",
+                        "minha_ong_cloud",
+                        "voluntariadpet",
                         "eusalvo"
                 )
         );

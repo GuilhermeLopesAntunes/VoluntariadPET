@@ -30,7 +30,7 @@ public class HealthCheckController {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("service", "voluntariadpet-api");
         response.put("tenant", TenantContext.getTenantId());
-        response.put("storage", mediaStorageService.isR2Active() ? "cloudflare-r2" : "database-base64");
+        response.put("storage", mediaStorageService.isCloudinaryActive() ? "cloudinary" : "database-base64");
         response.put("timestamp", OffsetDateTime.now().toString());
 
         try (Connection connection = dataSource.getConnection()) {

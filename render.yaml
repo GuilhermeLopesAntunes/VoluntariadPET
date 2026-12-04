@@ -37,17 +37,17 @@ services:
         sync: false
       - key: APP_TENANTS_JSON
         sync: false
-      - key: APP_STORAGE_R2_ENABLED
+      - key: APP_STORAGE_CLOUDINARY_ENABLED
         value: "false"
-      - key: APP_STORAGE_R2_ENDPOINT
+      - key: CLOUDINARY_URL
         sync: false
-      - key: APP_STORAGE_R2_ACCESS_KEY
+      - key: APP_STORAGE_CLOUDINARY_CLOUD_NAME
         sync: false
-      - key: APP_STORAGE_R2_SECRET_KEY
+      - key: APP_STORAGE_CLOUDINARY_API_KEY
         sync: false
-      - key: APP_STORAGE_R2_BUCKET
+      - key: APP_STORAGE_CLOUDINARY_API_SECRET
         sync: false
-      - key: APP_STORAGE_R2_PUBLIC_URL
-        sync: false
+      - key: APP_STORAGE_CLOUDINARY_ROOT_FOLDER
+        value: "voluntariadpet"
       - key: TZ
         value: "America/Sao_Paulo"

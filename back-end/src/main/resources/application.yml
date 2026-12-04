@@ -65,10 +65,10 @@ app:
     default-id: ${APP_TENANTS_DEFAULT_ID:ong1}
     json: ${APP_TENANTS_JSON:}
   storage:
-    r2:
-      enabled: ${APP_STORAGE_R2_ENABLED:false}
-      endpoint: ${APP_STORAGE_R2_ENDPOINT:}
-      access-key: ${APP_STORAGE_R2_ACCESS_KEY:}
-      secret-key: ${APP_STORAGE_R2_SECRET_KEY:}
-      bucket: ${APP_STORAGE_R2_BUCKET:}
-      public-url: ${APP_STORAGE_R2_PUBLIC_URL:}
+    cloudinary:
+      enabled: ${APP_STORAGE_CLOUDINARY_ENABLED:false}
+      url: ${CLOUDINARY_URL:}
+      cloud-name: ${APP_STORAGE_CLOUDINARY_CLOUD_NAME:}
+      api-key: ${APP_STORAGE_CLOUDINARY_API_KEY:}
+      api-secret: ${APP_STORAGE_CLOUDINARY_API_SECRET:}
+      root-folder: ${APP_STORAGE_CLOUDINARY_ROOT_FOLDER:voluntariadpet}
